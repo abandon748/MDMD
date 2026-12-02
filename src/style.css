@@ -1000,7 +1000,8 @@ button.primary:hover {
   color: var(--code-text) !important;
 }
 .cm-activeLine {
-  background: var(--hover) !important;
+  /* CodeMirror draws selection behind text: an opaque line hides that layer. */
+  background: color-mix(in srgb, var(--hover) 40%, transparent) !important;
 }
 .cm-focused {
   outline: none !important;

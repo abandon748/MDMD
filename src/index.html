@@ -242,6 +242,10 @@
           </div>
           <nav id="outline" aria-label="文档大纲"></nav>
           <section id="history-panel" aria-label="历史记录" hidden>
+            <div class="favorite-actions">
+              <button id="history-clear" disabled>清空历史记录</button>
+            </div>
+            <p id="history-clear-message" role="status" hidden></p>
             <p id="history-warning" role="status" hidden></p>
             <button id="history-retry" hidden>重试保存</button>
             <nav id="history-list" aria-label="最近打开的文件"></nav>
@@ -250,7 +254,9 @@
             <div class="favorite-actions">
               <button id="favorite-file" disabled>收藏当前文件</button>
               <button id="favorite-folder" disabled>收藏当前目录</button>
+              <button id="favorites-clear" disabled>清空全部收藏</button>
             </div>
+            <p id="favorites-clear-message" role="status" hidden></p>
             <p id="favorites-warning" role="status" hidden></p>
             <nav id="favorites-list" aria-label="收藏的文件和目录"></nav>
           </section>
@@ -1192,6 +1198,20 @@
           <button value="cancel" autofocus>取消</button
           ><button value="discard">不保存</button
           ><button class="primary" value="save">保存并继续</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      id="collection-clear-dialog"
+      aria-labelledby="collection-clear-title"
+      aria-describedby="collection-clear-detail"
+    >
+      <form method="dialog">
+        <h2 id="collection-clear-title"></h2>
+        <p id="collection-clear-detail"></p>
+        <div class="dialog-actions">
+          <button value="keep" autofocus>取消</button>
+          <button value="clear">确认清空</button>
         </div>
       </form>
     </dialog>

@@ -197,6 +197,7 @@ interface HistoryView {
   entries: { path: string; openedAt: number; error: string | null }[];
   warning: string | null;
   canRetry: boolean;
+  blocked: boolean;
 }
 type FavoriteKind = "file" | "folder";
 interface FavoriteEntry {
@@ -212,7 +213,13 @@ interface FavoritesView {
 }
 let favorites: FavoritesView = { entries: [], warning: null, blocked: false };
 let collectionTitle = "历史记录";
-let history: HistoryView = { entries: [], warning: null, canRetry: false };
+let history: HistoryView = {
+  entries: [],
+  warning: null,
+  canRetry: false,
+  blocked: false,
+};
+let collectionBusy = false;
 let folder: Folder | null = null;
 let folderWaiting = false;
 let busy = true,
@@ -1785,6 +1792,12 @@ function status() {
   el("home").setAttribute("aria-busy", String(busy));
   el("folder-panel").setAttribute("aria-busy", String(busy));
   el<HTMLButtonElement>("history-retry").disabled = busy;
+  for (const [name, view] of [
+    ["history", history],
+    ["favorites", favorites],
+  ] as const)
+    el<HTMLButtonElement>(`${name}-clear`).disabled =
+      busy || collectionBusy || view.blocked || !view.entries.length;
   for (const button of el("history-list").querySelectorAll<HTMLButtonElement>(
     "button",
   )) {
@@ -2424,8 +2437,55 @@ async function refreshHistory(retry = false) {
   } catch (e) {
     history.warning = t("历史加载失败：") + String(e);
     history.canRetry = false;
+    history.blocked = true;
   }
   renderHistory();
+}
+async function clearCollection(name: "history" | "favorites") {
+  const view = name === "history" ? history : favorites;
+  if (
+    busy ||
+    collectionBusy ||
+    view.blocked ||
+    !view.entries.length ||
+    document.querySelector("dialog[open]")
+  )
+    return;
+  const dialog = el<HTMLDialogElement>("collection-clear-dialog");
+  const message = el(`${name}-clear-message`);
+  message.hidden = true;
+  el("collection-clear-title").textContent = t(
+    name === "history" ? "清空历史记录？" : "清空全部收藏？",
+  );
+  el("collection-clear-detail").textContent = t(
+    name === "history"
+      ? "将清空本机全部历史记录，不会删除文件或修改当前文档。此操作无法撤销。"
+      : "将取消本机全部文件和目录收藏，不会删除文件或修改当前文档。此操作无法撤销。",
+  );
+  collectionBusy = true;
+  status();
+  try {
+    const answer = await new Promise<string>((resolve) => {
+      dialog.addEventListener("close", () => resolve(dialog.returnValue), {
+        once: true,
+      });
+      dialog.returnValue = "cancel";
+      dialog.showModal();
+    });
+    if (answer === "clear") {
+      await invoke("clear_collection", { collection: name });
+      if (name === "history") await refreshHistory();
+      else await refreshFavorites();
+    }
+  } catch {
+    message.textContent = t("清空失败，原记录保留。请检查数据目录权限后重试。");
+    message.hidden = false;
+  } finally {
+    collectionBusy = false;
+    status();
+    const button = el<HTMLButtonElement>(`${name}-clear`);
+    (button.disabled ? el(`tab-${name}`) : button).focus();
+  }
 }
 function renderHistory() {
   el("history-warning").textContent = history.warning || "";
@@ -3459,6 +3519,8 @@ async function init() {
   };
   el("format-action").addEventListener("pointerdown", rememberFormatSelection);
   el("tab-history").onclick = () => showSidebar("history");
+  el("history-clear").onclick = () => void clearCollection("history");
+  el("favorites-clear").onclick = () => void clearCollection("favorites");
   el("history-retry").onclick = async () => {
     if (busy) return;
     busy = true;

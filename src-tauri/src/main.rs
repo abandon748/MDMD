@@ -351,6 +351,18 @@ fn document_state(state: State<Shared>) -> Snapshot {
 }
 
 #[tauri::command]
+async fn clear_collection(state: State<'_, Shared>, collection: String) -> Result<(), String> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || match collection.as_str() {
+        "history" => shared.history.lock().map_err(|e| e.to_string())?.clear(),
+        "favorites" => shared.favorites.lock().map_err(|e| e.to_string())?.clear(),
+        _ => Err("未知记录类型。".into()),
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn history_state(
     state: State<'_, Shared>,
     retry: Option<bool>,
@@ -991,6 +1003,7 @@ fn main() {
             set_ui_language,
             preview_link,
             history_state,
+            clear_collection,
             favorites_state,
             favorite_action,
             select_folder,

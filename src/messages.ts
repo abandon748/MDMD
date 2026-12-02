@@ -1,4 +1,15 @@
 export const english: Record<string, string> = {
+  清空历史记录: "Clear history",
+  清空全部收藏: "Clear all favorites",
+  "清空历史记录？": "Clear history?",
+  "清空全部收藏？": "Clear all favorites?",
+  确认清空: "Confirm clear",
+  "将清空本机全部历史记录，不会删除文件或修改当前文档。此操作无法撤销。":
+    "Clear all history on this computer? Files and the current document will not be changed. This cannot be undone.",
+  "将取消本机全部文件和目录收藏，不会删除文件或修改当前文档。此操作无法撤销。":
+    "Remove all file and folder favorites on this computer? Files and the current document will not be changed. This cannot be undone.",
+  "清空失败，原记录保留。请检查数据目录权限后重试。":
+    "Could not clear the list. Records are preserved. Check the data folder permissions and retry.",
   "MDMD 项目与更新": "MDMD project & updates",
   "MDMD 会在 GitHub 不定期更新，欢迎查看项目动态和版本说明。":
     "MDMD is updated on GitHub from time to time. Visit the project for news and version notes.",

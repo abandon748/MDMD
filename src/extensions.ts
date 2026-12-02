@@ -1,4 +1,5 @@
 import MarkdownIt from "markdown-it";
+import { installPastedLists } from "./pasted-lists.ts";
 export function wikiTarget(value: string) {
   const [raw, alias] = value.split("|");
   let target = raw.trim();
@@ -20,6 +21,7 @@ export function wikiTarget(value: string) {
   return { target, label: alias?.trim() || raw };
 }
 export function installExtensions(md: InstanceType<typeof MarkdownIt>) {
+  installPastedLists(md);
   md.inline.ruler.before("emphasis", "mdmd-underline", (state, silent) => {
     if (state.src.slice(state.pos, state.pos + 2) !== "++") return false;
     const end = state.src.indexOf("++", state.pos + 2),

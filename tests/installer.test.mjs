@@ -28,7 +28,7 @@ const env = {
   MDMD_DATA_DIR: path.join(root, "app-data"),
   WEBVIEW2_USER_DATA_FOLDER: path.join(root, "webview"),
 };
-const setup = path.resolve("../../release/MDMD-0.2.0-x64-setup.exe");
+const setup = path.resolve("../../release/MDMD-0.2.1-x64-setup.exe");
 const ps = async (mode, pid) =>
   (
     await exec(
@@ -143,9 +143,9 @@ try {
   );
   let nsi = await readFile(path.join(generated, "installer.nsi"), "utf8");
   nsi = nsi
-    .replace('!define VERSION "0.2.0"', '!define VERSION "0.1.0"')
+    .replace('!define VERSION "0.2.1"', '!define VERSION "0.1.0"')
     .replace(
-      '!define VERSIONWITHBUILD "0.2.0.0"',
+      '!define VERSIONWITHBUILD "0.2.1.0"',
       '!define VERSIONWITHBUILD "0.1.0.0"',
     )
     .replace(
@@ -194,7 +194,7 @@ try {
     await run(setup, ["/S", "/NS", "/UPDATE", `/D=${destination}`]),
     0,
   );
-  assert.equal((await state()).Version, "0.2.0");
+  assert.equal((await state()).Version, "0.2.1");
   const installedBytes = await readFile(installed);
   const portableBytes = await readFile("../../release/MDMD.exe");
   const marker = Buffer.from("__TAURI_BUNDLE_TYPE_VAR_UNK");
@@ -253,7 +253,7 @@ try {
   results.push("upgrade preserves settings/history and busy uninstall rejects");
   await stop();
   assert.notEqual(await run(old, ["/S", "/NS", `/D=${destination}`]), 0);
-  assert.equal((await state()).Version, "0.2.0");
+  assert.equal((await state()).Version, "0.2.1");
   assert.equal(await run(setup, ["/S", "/NS", `/D=${destination}`]), 0);
   console.log("Checkpoint", results.length);
   results.push("downgrade rejects; same-version repair succeeds");
@@ -274,7 +274,7 @@ try {
       ]),
       0,
     );
-    assert.equal((await state()).Version, "0.2.0");
+    assert.equal((await state()).Version, "0.2.1");
   } finally {
     await rename(`${installed}.test-held`, installed);
   }

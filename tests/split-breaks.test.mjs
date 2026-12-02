@@ -417,3 +417,71 @@ export async function testSplitBreaks({
   );
   return page;
 }
+
+export async function testPastedLists({ page, root, dialog, waitFor }) {
+  const dir = path.join(root, "pasted-lists");
+  await mkdir(dir, { recursive: true });
+  const file = path.join(dir, "粘贴纪要.md");
+  await writeFile(file, "\ufeff");
+  await page.locator("#home-open:not(:disabled)").click();
+  await dialog(file);
+  await page.locator("#split-mode:not(:disabled)").click();
+  const editor = page.locator(".cm-content");
+  const prefix = "会议摘要\n会议概况\n会议要点\n• 事项甲";
+  const suffix = "\n    ◦ 子项一\n    ◦ 子项二\n• 事项乙";
+  const source = prefix + suffix;
+  await editor.focus();
+  await editor.evaluate((el, value) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", value.replaceAll("\n", "\r\n"));
+    el.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }, source);
+  const preview = page.locator("#preview");
+  const verify = async (expected) => {
+    await waitFor(
+      async () =>
+        (await editor.locator(".cm-line").allTextContents()).join("\n") ===
+        expected,
+      "pasted source rows",
+    );
+    await waitFor(
+      async () =>
+        (await preview.locator(":scope > ul > li > ul > li").count()) === 2,
+      "two nested bullet items",
+    );
+    assert.equal(await preview.locator(":scope > ul > li").count(), 2);
+    assert.equal(await preview.locator("pre").count(), 0);
+  };
+  await verify(source);
+  assert.equal(await preview.locator(":scope > p br").count(), 2);
+  await editor.focus();
+  await page.keyboard.press("Control+Home");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await verify(prefix + "\n" + suffix);
+  await page.keyboard.press("Control+z");
+  await verify(source);
+  await page.locator("#save").click();
+  await waitFor(
+    async () =>
+      (await readFile(file, "utf8"))
+        .replace(/^\ufeff/, "")
+        .replaceAll("\r\n", "\n") === source,
+    "saved original bullets and indentation",
+  );
+  await page.locator("#read-mode").click();
+  assert.equal(await preview.locator(":scope > ul > li > ul > li").count(), 2);
+  await page.locator("#home-back").click();
+  await page.locator("#home-open:not(:disabled)").waitFor();
+  console.log(
+    "PASS: split paste CRLF text, nested bullets, single and blank lines, undo, save and reading preview.",
+  );
+  return page;
+}

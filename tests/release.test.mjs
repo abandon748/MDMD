@@ -146,7 +146,7 @@ for (const units of [5 * 1024, 100 * 1024, 1024 * 1024, 2 * 1024 * 1024]) {
         await page.locator("#release-guide summary").click();
         assert.equal(
           await page.locator("#release-version").innerText(),
-          "v0.2.0",
+          "v0.2.1",
         );
         await page.locator("#setting-language").selectOption("en");
         await wait(

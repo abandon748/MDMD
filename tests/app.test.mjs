@@ -1,3 +1,4 @@
+import { testCollectionsSelection } from "./collections-selection.test.mjs";
 import { testSidebarLayout } from "./sidebar-layout.test.mjs";
 import { testUiFocus } from "./ui-focus.test.mjs";
 import { testDemoCompat } from "./demo-compat.test.mjs";
@@ -54,12 +55,13 @@ import { testAppIcon } from "./app-icon.test.mjs";
 import { testTitleFormat } from "./title-format.test.mjs";
 import { testCustomCss } from "./custom-css.test.mjs";
 import { testAppearance } from "./appearance.test.mjs";
-import { testSplitBreaks } from "./split-breaks.test.mjs";
+import { testSplitBreaks, testPastedLists } from "./split-breaks.test.mjs";
 import { testOutlineLayout } from "./outline-layout.test.mjs";
 import { testShortcuts } from "./shortcuts.test.mjs";
 import { testVisibility } from "./navigation-visibility.test.mjs";
 
 const run = promisify(execFile);
+const collectionsRun = process.argv.includes("--collections-selection");
 const sidebarRun = process.argv.includes("--sidebar-layout");
 const uiFocusRun = process.argv.includes("--ui-focus");
 const demoRun = process.argv.includes("--demo-compat");
@@ -157,6 +159,7 @@ const customCssRun =
 const appearanceOnly = process.argv.includes("--appearance-only");
 const appearanceRun =
   process.argv.includes("--appearance") || appearanceOnly || customCssRun;
+const pastedListsRun = process.argv.includes("--pasted-lists");
 const splitBreaksRun =
   process.argv.includes("--split-breaks") || (appearanceRun && !appearanceOnly);
 const outlineLayoutRun =
@@ -172,6 +175,8 @@ const outlineRun = process.argv.includes("--outline") || historyRun;
 const navigationRun = process.argv.includes("--navigation") || outlineRun;
 const folderRun = process.argv.includes("--folder") || navigationRun;
 const settingsRun =
+  pastedListsRun ||
+  collectionsRun ||
   enhancementsRun ||
   inlineModeRun ||
   demoRun ||
@@ -327,6 +332,7 @@ async function connectPage() {
 try {
   let page = await connectPage();
   for (const test of [
+    ...(collectionsRun ? [testCollectionsSelection] : []),
     ...(enhancementsRun ? [testEnhancements] : []),
     ...(inlineModeRun ? [testInlineMode] : []),
     ...(demoRun ? [testDemoCompat] : []),
@@ -363,6 +369,7 @@ try {
     ...(titleFormatRun ? [testTitleFormat] : []),
     ...(customCssRun ? [testCustomCss] : []),
     ...(appearanceRun ? [testAppearance] : []),
+    ...(pastedListsRun || splitBreaksRun ? [testPastedLists] : []),
     ...(splitBreaksRun ? [testSplitBreaks] : []),
     ...(outlineLayoutRun ? [testOutlineLayout] : []),
     ...(shortcutsRun ? [testShortcuts] : []),
@@ -2166,7 +2173,7 @@ try {
       assert.equal(await page.locator(".home-name h1").innerText(), "MDMD");
       await waitFor(
         async () =>
-          (await page.locator("#home-version").innerText()) === "v0.2.0",
+          (await page.locator("#home-version").innerText()) === "v0.2.1",
         "app version",
       );
       assert.equal(await page.locator(".home-paper").count(), 1);

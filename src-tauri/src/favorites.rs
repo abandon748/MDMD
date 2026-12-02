@@ -174,6 +174,9 @@ impl Favorites {
             .collect();
         self.commit(next)
     }
+    pub fn clear(&mut self) -> Result<(), String> {
+        self.commit(vec![])
+    }
     fn commit(&mut self, next: Vec<Entry>) -> Result<(), String> {
         if self.blocked {
             return Err("收藏记录不可写，请修复原记录后重启。".into());
@@ -245,6 +248,25 @@ mod tests {
         assert_eq!(Favorites::load(Ok(dir.path().into())).entries.len(), 1);
     }
     #[test]
+    fn clear_is_persistent_transactional_and_preserves_documents() {
+        let dir = tempfile::tempdir().unwrap();
+        let document = dir.path().join("keep.md");
+        fs::write(&document, "keep").unwrap();
+        let mut f = Favorites::load(Ok(dir.path().into()));
+        f.add(Kind::File, &document).unwrap();
+        f.add(Kind::Folder, dir.path()).unwrap();
+        let file = dir.path().join("favorites.json");
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+        assert!(f.clear().is_err());
+        assert_eq!(f.entries.len(), 2);
+        fs::remove_dir(&file).unwrap();
+        f.clear().unwrap();
+        assert!(f.entries.is_empty());
+        assert!(Favorites::load(Ok(dir.path().into())).entries.is_empty());
+        assert_eq!(fs::read_to_string(document).unwrap(), "keep");
+    }
+    #[test]
     fn corrupt_unknown_schema_and_capacity_never_destroy_favorites() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("favorites.json");
@@ -252,6 +274,7 @@ mod tests {
             fs::write(&file, raw).unwrap();
             let mut f = Favorites::load(Ok(dir.path().into()));
             assert!(f.add(Kind::Folder, dir.path()).is_err());
+            assert!(f.clear().is_err());
             assert_eq!(fs::read_to_string(&file).unwrap(), raw);
         }
         fs::remove_file(&file).unwrap();

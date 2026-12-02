@@ -1,7 +1,7 @@
 {
   "name": "mdmd-markdown",
   "productName": "MDMD",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "MDMD — 本地 Markdown 阅读与编辑器",
   "private": true,
   "license": "GPL-3.0-only",

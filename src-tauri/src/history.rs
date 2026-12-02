@@ -26,6 +26,7 @@ pub struct View {
     entries: Vec<Entry>,
     warning: Option<String>,
     can_retry: bool,
+    blocked: bool,
 }
 pub struct History {
     file: Option<PathBuf>,
@@ -100,6 +101,7 @@ impl History {
             entries: self.entries.clone(),
             warning: self.warning.clone(),
             can_retry: self.warning.is_some() && !self.blocked,
+            blocked: self.blocked,
         }
     }
     pub fn record(&mut self, path: &Path) {
@@ -137,14 +139,26 @@ impl History {
             return;
         }
         self.warning = self
-            .persist()
+            .persist(&self.entries)
             .err()
             .map(|e| format!("历史未能保存，本次会话记录仍保留：{e}。可重试保存。"));
     }
-    fn persist(&self) -> Result<(), String> {
+    pub fn clear(&mut self) -> Result<(), String> {
+        if self.blocked {
+            return Err("历史记录不可写，请修复原记录后重启。".into());
+        }
+        if let Err(e) = self.persist(&[]) {
+            let message = format!("历史清空失败，已保留原列表：{e}。修复后重新操作。");
+            self.warning = Some(message.clone());
+            return Err(message);
+        }
+        self.entries.clear();
+        self.warning = None;
+        Ok(())
+    }
+    fn persist(&self, entries: &[Entry]) -> Result<(), String> {
         let file = self.file.as_ref().ok_or("历史目录不可用")?;
-        let entries = self
-            .entries
+        let entries = entries
             .iter()
             .cloned()
             .map(|mut e| {
@@ -197,6 +211,25 @@ mod tests {
         );
     }
     #[test]
+    fn clear_is_persistent_transactional_and_preserves_documents() {
+        let dir = tempfile::tempdir().unwrap();
+        let document = dir.path().join("keep.md");
+        fs::write(&document, "keep").unwrap();
+        let mut h = History::load(Ok(dir.path().into()));
+        h.record_at(&document, 1);
+        h.record_at(&dir.path().join("missing.md"), 2);
+        let file = dir.path().join("history.json");
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+        assert!(h.clear().is_err());
+        assert_eq!(h.entries.len(), 2);
+        fs::remove_dir(&file).unwrap();
+        h.clear().unwrap();
+        assert!(h.entries.is_empty());
+        assert!(History::load(Ok(dir.path().into())).entries.is_empty());
+        assert_eq!(fs::read_to_string(document).unwrap(), "keep");
+    }
+    #[test]
     fn corrupt_and_future_history_are_never_overwritten() {
         let dir = tempfile::tempdir().unwrap();
         for raw in ["{bad", "{\"schemaVersion\":99,\"entries\":[]}"] {
@@ -205,6 +238,7 @@ mod tests {
             h.record_at(&dir.path().join("new.md"), 100);
             h.retry();
             assert!(h.blocked);
+            assert!(h.clear().is_err());
             assert_eq!(
                 fs::read_to_string(dir.path().join("history.json")).unwrap(),
                 raw

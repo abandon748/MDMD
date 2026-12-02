@@ -1,6 +1,6 @@
 [package]
 name = "mdmd"
-version = "0.2.0"
+version = "0.2.1"
 description = "MDMD Markdown 阅读编辑器"
 edition = "2021"
 license = "GPL-3.0-only"
