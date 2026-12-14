@@ -1,4 +1,25 @@
 export const english: Record<string, string> = {
+  文件导航: "Document navigation",
+  已打开的文件: "Open documents",
+  新建标签: "New tab",
+  关闭标签: "Close tab",
+  "关闭标签：{0}": "Close tab: {0}",
+  "独立窗口 ↗": "New window ↗",
+  在独立窗口打开当前文件: "Open current file in a new window",
+  "独立窗口需要先保存当前文件。保存并打开新窗口？":
+    "Save the current file before opening it in a new window?",
+  打开文件时同时打开所在文件夹:
+    "Open the containing folder when opening a file",
+  "在左侧显示所在目录，方便切换文件和浏览子目录；不会一次加载所有文件。":
+    "Show the containing folder in the sidebar to switch files and browse subfolders. Files are loaded only when opened.",
+  打开文件的方式: "Open files in",
+  同一窗口的新标签: "New tabs in this window",
+  独立窗口: "Separate windows",
+  替换当前标签: "The current tab",
+  "标签切换保留未保存修改；关闭标签或窗口时提示保存。独立窗口按钮会先要求保存当前文件。":
+    "Switching tabs keeps unsaved changes. Closing a tab or window prompts to save. Opening the current file in another window requires saving first.",
+  "文件已打开，但无法读取所在文件夹：{0}":
+    "The file is open, but its folder could not be read: {0}",
   清空历史记录: "Clear history",
   清空全部收藏: "Clear all favorites",
   "清空历史记录？": "Clear history?",

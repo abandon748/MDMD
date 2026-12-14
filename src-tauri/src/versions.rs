@@ -90,9 +90,8 @@ pub fn read(doc: &Document, key: &str, expected: Option<&str>) -> Result<Version
     if expected.is_some_and(|h| h != digest) {
         return Err("version-changed".into());
     }
-    let source = std::str::from_utf8(&bytes)
-        .map_err(|_| "version-encoding")?
-        .trim_start_matches('\u{feff}');
+    let source = std::str::from_utf8(&bytes).map_err(|_| "version-encoding")?;
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let rest = source.replace("\r\n", "");
     if source.contains('\0')
         || rest.contains('\r')
@@ -108,6 +107,19 @@ pub fn read(doc: &Document, key: &str, expected: Option<&str>) -> Result<Version
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn audit_restore_strips_only_the_encoding_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("version.md");
+        fs::write(&file, "\u{feff}\u{feff}正文\r\n").unwrap();
+        let mut doc = Document::open(&file).unwrap();
+        let expected = doc.state.content.clone();
+        doc.update(&doc.state.id.clone(), 1, "new".into()).unwrap();
+        doc.save(&doc.path().unwrap().to_path_buf(), None).unwrap();
+        let entry = list(&doc).unwrap().remove(0);
+        assert_eq!(read(&doc, &entry.key, None).unwrap().content, expected);
+    }
+
     #[test]
     fn lists_only_current_backups_and_refuses_changed_content() {
         let d = tempfile::tempdir().unwrap();

@@ -289,8 +289,12 @@ export async function testInsertionPosition({ page, root, dialog, waitFor }) {
     path: path.join(root, "image-at-formatted-selection.png"),
   });
   const withImage = (await state()).content;
+  // Exercise the reading caret. Manual inline mode persists after Apply.
+  await page.locator("#read-mode").click();
   await clickText("#preview p strong", "粗体", 1);
+  assert.equal(await page.locator(".inline-editor").count(), 0);
   await page.locator("#insert-image").click();
+  await page.locator("#error").waitFor({ state: "visible" });
   assert.match(await page.locator("#error-text").innerText(), /无法安全定位/);
   assert(await page.locator("#inline-source").isVisible());
   await expect(withImage);

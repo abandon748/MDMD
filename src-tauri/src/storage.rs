@@ -1,4 +1,44 @@
-use std::{fs, io::Write, path::Path};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::Path,
+};
+
+// Independent windows share these JSON files. Atomic replacement alone cannot
+// serialize a read-modify-write transaction across processes.
+pub fn collection_lock() -> Result<crate::integration::ProcessLock, String> {
+    crate::integration::ProcessLock::named(r"Local\MDMD.Collections")
+        .map_err(|_| "其他窗口正在更新记录，请稍后重试。".to_owned())
+}
+
+const MAX_COLLECTION_BYTES: usize = 2 * 1024 * 1024;
+
+pub fn read_collection<T: serde::de::DeserializeOwned>(file: &Path) -> Result<Option<T>, String> {
+    let reader = match fs::File::open(file) {
+        Ok(reader) => reader,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_COLLECTION_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_COLLECTION_BYTES {
+        return Err("记录文件过大".into());
+    }
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|e| e.to_string())
+}
+
+pub fn write_collection(file: &Path, record: &impl serde::Serialize) -> Result<(), String> {
+    let bytes = serde_json::to_vec(record).map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_COLLECTION_BYTES {
+        return Err("记录文件过大".into());
+    }
+    write_atomic(file, &bytes)
+}
 
 pub fn write_atomic(file: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = file.parent().ok_or("数据目录无效")?;
@@ -42,4 +82,21 @@ pub fn write_atomic(file: &Path, bytes: &[u8]) -> Result<(), String> {
         let _ = fs::remove_file(&temp);
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_collection_write_keeps_readable_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("records.json");
+        write_collection(&file, &"original").unwrap();
+        assert!(write_collection(&file, &"x".repeat(MAX_COLLECTION_BYTES)).is_err());
+        assert_eq!(
+            read_collection::<String>(&file).unwrap().as_deref(),
+            Some("original")
+        );
+    }
 }

@@ -45,8 +45,24 @@ export async function testExtensions({ page, root, dialog, waitFor }) {
   );
   await page.locator("#home-back").click();
   await page.locator("#home-open:not(:disabled)").waitFor();
+  const many = path.join(root, "嵌入上限.md"),
+    repeated = "![[child.md]]\n\n".repeat(11);
+  await writeFile(many, repeated);
+  await page.locator("#home-open").click();
+  await dialog(many);
+  await page.locator("#open:not(:disabled)").waitFor();
+  const embeds = page.locator("#preview .wiki-embed");
+  await page
+    .locator('#preview .wiki-embed[data-embed-status="failed"]')
+    .waitFor();
+  assert.equal(await embeds.count(), 11);
+  assert.equal(await embeds.locator(".embedded-body").count(), 10);
+  assert.equal(await embeds.last().innerText(), "![[child.md]]");
+  assert.equal(await readFile(many, "utf8"), repeated);
+  await page.locator("#home-back").click();
+  await page.locator("#home-open:not(:disabled)").waitFor();
   console.log(
-    "PASS: underline/notes/alerts, anchor jump, Wiki image/document link, one-level embeds, missing retry, original source preserved.",
+    "PASS: underline/notes/alerts, anchor jump, Wiki image/document link, one-level embeds, missing retry, ten-embed limit, original source preserved.",
   );
   return page;
 }

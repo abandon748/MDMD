@@ -341,7 +341,9 @@ export async function testTypography({ page, root, dialog, restart, waitFor }) {
     assert.equal(await page.locator("#value-fontScale").innerText(), "100%");
     await page.locator("#setting-codeWrap").check();
     assert.deepEqual(await stored(), {
-      schemaVersion: 16,
+      schemaVersion: 17,
+      openParentFolder: false,
+      openMode: "tab",
       taskStrike: true,
       doubleClickEdit: false,
       toolbarVisibility: {

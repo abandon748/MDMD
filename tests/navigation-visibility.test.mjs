@@ -278,7 +278,9 @@ export async function testVisibility({ page, root, dialog, restart, waitFor }) {
     assert.equal(await raw(), text);
     await toggle("history", false);
     assert.deepEqual(JSON.parse(await raw()), {
-      schemaVersion: 16,
+      schemaVersion: 17,
+      openParentFolder: false,
+      openMode: "tab",
       taskStrike: true,
       doubleClickEdit: false,
       toolbarVisibility: {

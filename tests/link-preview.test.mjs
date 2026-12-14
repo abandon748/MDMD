@@ -135,7 +135,7 @@ export async function testLinkPreview({
     await page.locator("#setting-language").selectOption("zh-CN");
     await page.locator("#setting-language:not([disabled])").waitFor();
     const base = JSON.parse(await raw());
-    assert.equal(base.schemaVersion, 16);
+    assert.equal(base.schemaVersion, 17);
     assert.equal(base.linkPreview, true);
     await close();
     await open();
@@ -371,7 +371,7 @@ export async function testLinkPreview({
     assert(await page.locator("#setting-link-preview").isChecked());
     assert.equal(await raw(), legacy);
     await page.locator("#setting-link-preview").uncheck();
-    assert.equal(JSON.parse(await raw()).schemaVersion, 16);
+    assert.equal(JSON.parse(await raw()).schemaVersion, 17);
     await close();
     for (const linkPreview of [undefined, null, "false", 1]) {
       const bad = JSON.stringify({ ...base, linkPreview });

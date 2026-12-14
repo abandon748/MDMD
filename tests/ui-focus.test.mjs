@@ -45,7 +45,7 @@ export async function testUiFocus({ page, root, dialog, restart, waitFor }) {
   assert(await page.locator("#settings-dialog").isVisible());
   for (const key of ["modes", "external", "format", "insert"])
     await page.locator(`#setting-tools-${key}`).uncheck();
-  assert.equal(JSON.parse(await raw()).schemaVersion, 16);
+  assert.equal(JSON.parse(await raw()).schemaVersion, 17);
   await page.locator("#settings-close").click();
   assert.equal(await page.locator("[data-toolbar-group]:visible").count(), 0);
   assert(await page.locator("#document-settings").isVisible());
@@ -126,7 +126,7 @@ export async function testUiFocus({ page, root, dialog, restart, waitFor }) {
   for (const key of ["modes", "external", "format", "insert"])
     assert(await page.locator(`#setting-tools-${key}`).isChecked());
   await page.locator("#setting-tools-format").uncheck();
-  assert.equal(JSON.parse(await raw()).schemaVersion, 16);
+  assert.equal(JSON.parse(await raw()).schemaVersion, 17);
   await page.locator("#setting-tools-format").check();
   await page.locator("#settings-close").click();
   await open();

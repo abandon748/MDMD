@@ -75,7 +75,7 @@ export async function testAutoSave({ page, root, dialog, waitFor, restart }) {
   assert.equal(await readFile(file, "utf8"), original);
   await toggle(true);
   await page.screenshot({ path: path.join(root, "save-auto-style.png") });
-  assert.equal(JSON.parse(await raw()).schemaVersion, 16);
+  assert.equal(JSON.parse(await raw()).schemaVersion, 17);
   assert.equal(JSON.parse(await raw()).autoSave, true);
   // Each later edit restarts the quiet interval; persist final text only.
   await edit("# 标题\n\n第一版");

@@ -46,7 +46,7 @@ export async function testEnhancements({
   const url = `http://127.0.0.1:${server.address().port}`,
     file = path.join(root, "增强.md");
   const source =
-    `# 增强\n\n![网络](${url}/retry)\n\n文字[^n] 再次[^n] 未定义[^missing]\n\n[^n]: 第一段 **粗体**\n\n    第二段\n\n    - 脚注列表\n\n- [x] 已完成\n  - [ ] 子任务\n- [ ] 未完成\n\n` +
+    `# 增强\n\n[![网络](${url}/retry)](${url}/outer)\n\n文字[^n] 再次[^n] 未定义[^missing]\n\n[^n]: 第一段 **粗体**\n\n    第二段\n\n    - 脚注列表\n\n- [x] 已完成\n  - [ ] 子任务\n- [ ] 未完成\n\n` +
     ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]
       .map((x) => `> [!${x}]\n> ${x} 内容\n`)
       .join("\n") +
@@ -71,6 +71,19 @@ export async function testEnhancements({
     await writeFile(file, source);
     await open();
     assert.equal(requests.length, 0, "no automatic remote image request");
+    const appUrl = page.url();
+    const loadButton = page.getByRole("button", {
+      name: "加载网络图片",
+      exact: true,
+    });
+    await loadButton.hover();
+    await page.waitForTimeout(550);
+    assert(await page.locator("#link-preview").isHidden());
+    assert.equal(
+      requests.length,
+      0,
+      "image control must not preview enclosing link",
+    );
     await page
       .getByRole("button", { name: "加载网络图片", exact: true })
       .click();
@@ -80,13 +93,20 @@ export async function testEnhancements({
     recovered = true;
     await page
       .getByRole("button", { name: "加载失败，点击重试", exact: true })
-      .click();
+      .focus();
+    await page.keyboard.press("Enter");
     await waitFor(
       () =>
         page
           .locator("#preview img[data-local-src]")
           .evaluate((i) => i.naturalWidth === 1 && !i.hidden),
       "decoded image",
+    );
+    assert.equal(page.url(), appUrl, "image load must not navigate the app");
+    assert(!requests.some((r) => r.url === "/outer"));
+    assert(await page.locator("#open").isVisible());
+    console.log(
+      "PASS: linked image hover, mouse load and keyboard retry stay in MDMD without opening the enclosing website.",
     );
     const id = (await native()).id;
     const image = (target) =>
@@ -176,7 +196,7 @@ export async function testEnhancements({
       await page.evaluate(
         () => JSON.parse(localStorage.getItem("mdmd.settings")).schemaVersion,
       ),
-      16,
+      17,
     );
     await page.evaluate(() => {
       window.oldSet = Storage.prototype.setItem;

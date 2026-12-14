@@ -137,6 +137,33 @@ let language: Language = "system";
 let languagePending = false;
 let current: Snapshot;
 let editor: EditorView;
+type OpenMode = "tab" | "window" | "replace";
+let openMode: OpenMode = "tab";
+let openParentFolder = false;
+type DocumentTab = Pick<Snapshot, "id" | "name" | "path" | "dirty">;
+let documentTabs: DocumentTab[] = [];
+const tabEditors = new Map<
+  string,
+  {
+    state: EditorState;
+    scroll: number;
+    preview: number;
+    autoPaused: boolean;
+    saveError: string;
+    diskError: string;
+  }
+>();
+const opensDocument = (name: string) =>
+  [
+    "open",
+    "open-entry",
+    "open-link",
+    "open-history",
+    "open-favorite",
+    "new",
+    "new-file",
+    "home",
+  ].includes(name);
 let renderedSource: string | null = null;
 let inline: {
   view: EditorView;
@@ -704,6 +731,10 @@ function applyTheme() {
     inline.view.dispatch({ effects: inlineTheme.reconfigure(editorTheme()) });
 }
 function reflectSettings() {
+  el<HTMLInputElement>("setting-open-folder").checked = openParentFolder;
+  el<HTMLInputElement>("setting-open-folder").disabled = settingsBlocked;
+  el<HTMLSelectElement>("setting-open-mode").value = openMode;
+  el<HTMLSelectElement>("setting-open-mode").disabled = settingsBlocked;
   preview.classList.toggle("task-strike", taskStrike);
   el<HTMLInputElement>("setting-task-strike").checked = taskStrike;
   el<HTMLInputElement>("setting-task-strike").disabled = settingsBlocked;
@@ -764,6 +795,8 @@ function saveSettings(
   nextToolbar = toolbarVisibility,
   nextDoubleClickEdit = doubleClickEdit,
   nextTaskStrike = taskStrike,
+  nextOpenFolder = openParentFolder,
+  nextOpenMode = openMode,
 ): boolean {
   const breaksChanged = nextTypography.softBreaks !== typography.softBreaks;
   if (settingsBlocked) {
@@ -788,7 +821,9 @@ function saveSettings(
     localStorage.setItem(
       settingsKey,
       JSON.stringify({
-        schemaVersion: 16,
+        schemaVersion: 17,
+        openParentFolder: nextOpenFolder,
+        openMode: nextOpenMode,
         taskStrike: nextTaskStrike,
         doubleClickEdit: nextDoubleClickEdit,
         toolbarVisibility: nextToolbar,
@@ -809,6 +844,8 @@ function saveSettings(
     autoSave = nextAutoSave;
     doubleClickEdit = nextDoubleClickEdit;
     taskStrike = nextTaskStrike;
+    openParentFolder = nextOpenFolder;
+    openMode = nextOpenMode;
     toolbarVisibility = { ...nextToolbar };
     titleFormat = nextTitleFormat;
     language = nextLanguage;
@@ -1089,7 +1126,7 @@ function loadSettings() {
       if (!value || typeof value !== "object")
         throw new Error("invalid settings");
       if (
-        ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(
+        ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].includes(
           value.schemaVersion,
         ) &&
         typeof value.schemaVersion === "number"
@@ -1122,7 +1159,7 @@ function loadSettings() {
                 : {}),
             };
       if (
-        ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(
+        ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].includes(
           value.schemaVersion,
         ) ||
         typeof value.showWordCount !== "boolean" ||
@@ -1145,6 +1182,9 @@ function loadSettings() {
         (value.schemaVersion >= 15 &&
           typeof value.doubleClickEdit !== "boolean") ||
         (value.schemaVersion >= 16 && typeof value.taskStrike !== "boolean") ||
+        (value.schemaVersion >= 17 &&
+          (typeof value.openParentFolder !== "boolean" ||
+            !["tab", "window", "replace"].includes(value.openMode))) ||
         (value.schemaVersion >= 14 &&
           (!value.toolbarVisibility ||
             Object.keys(toolbarDefaults).some(
@@ -1157,6 +1197,9 @@ function loadSettings() {
       doubleClickEdit =
         value.schemaVersion >= 15 ? value.doubleClickEdit : false;
       taskStrike = value.schemaVersion >= 16 ? value.taskStrike : true;
+      openParentFolder =
+        value.schemaVersion >= 17 ? value.openParentFolder : false;
+      openMode = value.schemaVersion >= 17 ? value.openMode : "tab";
       if (value.schemaVersion >= 13) autoSave = value.autoSave;
       if (value.schemaVersion >= 12) showLinkPreview = value.linkPreview;
       if (value.schemaVersion >= 11) language = value.language;
@@ -1657,6 +1700,7 @@ async function insertImage(blob?: Blob) {
     else view.focus();
   }
 }
+let restoreScrollFrame = 0;
 function jumpLink(fragment: string) {
   const exact = [...preview.querySelectorAll<HTMLElement>("[id]")].find(
     (n) => n.id === fragment,
@@ -1669,8 +1713,11 @@ function jumpLink(fragment: string) {
         h.textContent?.toLowerCase().replace(/\s+/g, "-") ===
           fragment.toLowerCase(),
     );
-  if (target) target.scrollIntoView({ block: "start" });
-  else error(t("未找到链接锚点，已保留当前文档。"));
+  if (target) {
+    // Explicit navigation takes precedence over the mode change's old position.
+    cancelAnimationFrame(restoreScrollFrame);
+    target.scrollIntoView({ block: "start" });
+  } else error(t("未找到链接锚点，已保留当前文档。"));
 }
 async function openLink(href: string) {
   if (busy || inline || document.querySelector("dialog[open]")) return;
@@ -1690,12 +1737,7 @@ async function openLink(href: string) {
       attachmentError(e);
     }
   } else {
-    const before = current.id;
-    await command("open-link", target.target);
-    if (current.id !== before && target.fragment) {
-      renderPreview();
-      jumpLink(target.fragment);
-    }
+    await command("open-link", target.target, false, openMode, target.fragment);
   }
 }
 function setupAttachments() {
@@ -1762,6 +1804,7 @@ function setupAttachments() {
 }
 
 function status() {
+  renderDocumentTabs();
   reflectModes();
   el<HTMLButtonElement>("insert-image").disabled =
     busy || folderWaiting || current.readOnly || !!inline?.table;
@@ -1992,7 +2035,7 @@ function makeState(content: string) {
 }
 async function syncEdit(id: string, revision: number, content: string) {
   try {
-    const result = await invoke<Snapshot>("document_edit", {
+    const result = await invoke<Pick<Snapshot, "dirty">>("document_edit", {
       id,
       revision,
       content,
@@ -2020,23 +2063,47 @@ async function flushEdits() {
 function apply(snapshot: Snapshot) {
   const changed = !current || current.id !== snapshot.id;
   const pathChanged = !current || current.path !== snapshot.path;
+  const permissionChanged = current && current.readOnly !== snapshot.readOnly;
+  if (changed && current && editor) {
+    tabEditors.set(current.id, {
+      state: editor.state,
+      scroll: editor.scrollDOM.scrollTop,
+      preview: previewScroll.scrollTop,
+      autoPaused,
+      saveError,
+      diskError,
+    });
+  }
+  const cached = changed ? tabEditors.get(snapshot.id) : undefined;
   current = snapshot;
   if (changed && (pathChanged || snapshot.readOnly)) inlineSelected = false;
   acknowledgedRevision = snapshot.revision;
   if (changed) {
     reloadMessage = "";
     previewSearch.reset();
-    autoPaused = false;
+    // Switching tabs is not consent to overwrite a restored or conflicted draft.
+    autoPaused = cached?.autoPaused ?? false;
     deferAutoSave();
     fullCount = null;
     syncError = "";
-    saveError = "";
-    diskError = "";
-    editor.setState(makeState(snapshot.content));
+    saveError = cached?.saveError ?? "";
+    diskError = cached?.diskError ?? "";
+    tabEditors.delete(snapshot.id);
+    editor.setState(
+      cached && cached.state.doc.toString() === snapshot.content
+        ? cached.state
+        : makeState(snapshot.content),
+    );
+    applyTheme();
+    reflectTypography();
   }
-  if (changed || pathChanged) {
+  if (changed || pathChanged || permissionChanged) {
     if (snapshot.content.length <= 1024 * 1024) renderPreview();
     else {
+      stopSyntax();
+      stopMath();
+      stopDiagrams();
+      renderedSource = null;
       fullCount = null;
       generation++;
       preview.replaceChildren();
@@ -2044,7 +2111,106 @@ function apply(snapshot: Snapshot) {
       schedulePreview();
     }
   }
+  if (cached) {
+    editor.scrollDOM.scrollTop = cached.scroll;
+    previewScroll.scrollTop = cached.preview;
+  }
   status();
+}
+
+// The list is replaced by document_tabs. Only the active tab can change between replies.
+let lastTabs: DocumentTab[] | undefined;
+let lastTabState = "";
+function renderDocumentTabs() {
+  if (!current) return;
+  el<HTMLButtonElement>("tab-new").disabled = busy;
+  el<HTMLButtonElement>("tab-open-window").disabled =
+    busy || homeVisible || folderWaiting;
+  const state = JSON.stringify([
+    current.id,
+    current.name,
+    current.path,
+    current.dirty,
+    busy,
+    getLocale(),
+  ]);
+  if (lastTabs === documentTabs && state === lastTabState) return;
+  lastTabs = documentTabs;
+  lastTabState = state;
+  const list = el("document-tabs");
+  const shown = documentTabs.length ? documentTabs : [current];
+  el("document-tabs-bar").hidden = shown.length < 2;
+  list.replaceChildren();
+  for (const tab of shown) {
+    const active = tab.id === current.id;
+    const value = active ? current : tab;
+    const item = document.createElement("div");
+    item.className = "document-tab" + (active ? " active" : "");
+    item.dataset.id = tab.id;
+    const select = document.createElement("button");
+    select.setAttribute("role", "tab");
+    select.setAttribute("aria-selected", String(active));
+    select.tabIndex = active ? 0 : -1;
+    select.textContent = (value.dirty ? "● " : "") + value.name;
+    select.title = value.path || t("未命名.md");
+    select.disabled = busy;
+    select.onclick = () => void command("switch-tab", tab.id);
+    select.onkeydown = (event) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
+        return;
+      event.preventDefault();
+      const index = shown.findIndex((entry) => entry.id === tab.id);
+      const next =
+        event.key === "Home"
+          ? 0
+          : event.key === "End"
+            ? shown.length - 1
+            : (index + (event.key === "ArrowLeft" ? -1 : 1) + shown.length) %
+              shown.length;
+      void command("switch-tab", shown[next].id).then(() =>
+        list.querySelector<HTMLElement>('[aria-selected="true"]')?.focus(),
+      );
+    };
+    const close = document.createElement("button");
+    close.textContent = "×";
+    close.title = t("关闭标签");
+    close.setAttribute("aria-label", t("关闭标签：{0}", [value.name]));
+    close.disabled = busy;
+    close.onclick = () => void command("close-tab", tab.id);
+    item.append(select, close);
+    list.append(item);
+  }
+}
+
+async function refreshDocumentTabs() {
+  const workspace = await invoke<{
+    tabs: DocumentTab[];
+    folder: Folder | null;
+    initial_fragment: string | null;
+  }>("document_tabs");
+  documentTabs = workspace.tabs;
+  folder = workspace.folder;
+  for (const id of tabEditors.keys())
+    if (!documentTabs.some((tab) => tab.id === id)) tabEditors.delete(id);
+  renderDocumentTabs();
+  renderFolder();
+  return workspace.initial_fragment;
+}
+
+async function locateOpenedFolder() {
+  if (!openParentFolder || !current.path) return;
+  try {
+    folder = await invoke<Folder>("navigate_folder", {
+      id: current.id,
+      revision: current.revision,
+      action: "locate",
+      entry: null,
+    });
+    renderFolder();
+    showSidebar(true);
+  } catch (e) {
+    reloadMessage = t("文件已打开，但无法读取所在文件夹：{0}", [String(e)]);
+  }
 }
 function schedulePreview() {
   clearTimeout(renderTimer);
@@ -2159,13 +2325,18 @@ function renderPreview() {
       });
   }
 }
-async function confirmLeave(external = false): Promise<string> {
+async function confirmLeave(
+  external: boolean | "window" = false,
+): Promise<string> {
   const dialog = el<HTMLDialogElement>("confirm-dialog");
   dialog.querySelector<HTMLButtonElement>("button[value=discard]")!.hidden =
-    external;
-  el("confirm-detail").textContent = external
-    ? t("外部编辑需要先保存当前文件。保存并打开外部编辑器？")
-    : t("“{0}”还有未保存的修改。是否保存后继续？", [current.name]);
+    !!external;
+  el("confirm-detail").textContent =
+    external === "window"
+      ? t("独立窗口需要先保存当前文件。保存并打开新窗口？")
+      : external
+        ? t("外部编辑需要先保存当前文件。保存并打开外部编辑器？")
+        : t("“{0}”还有未保存的修改。是否保存后继续？", [current.name]);
   return new Promise((resolve) => {
     dialog.addEventListener(
       "close",
@@ -2176,8 +2347,15 @@ async function confirmLeave(external = false): Promise<string> {
     dialog.showModal();
   });
 }
-async function nativeAction(name: string, discard = false, entry?: string) {
+async function nativeAction(
+  name: string,
+  discard = false,
+  entry?: string,
+  openWith = openMode,
+  fragment?: string,
+) {
   const previousId = current.id;
+  const previousPath = current.path;
   diskEpoch++;
   saving = ["save", "save-as", "editable-copy", "normalize-newlines"].includes(
     name,
@@ -2192,9 +2370,13 @@ async function nativeAction(name: string, discard = false, entry?: string) {
         name,
         discard,
         entry: entry ?? null,
+        openMode: openWith,
+        fragment: fragment || null,
       },
     );
     apply(result);
+    if (current.id !== previousId || current.path !== previousPath)
+      await refreshDocumentTabs();
     if (name === "reload" && !result.cancelled) {
       reloadMessage =
         t("已重新读取磁盘文件。") +
@@ -2253,24 +2435,39 @@ async function nativeAction(name: string, discard = false, entry?: string) {
       "open-favorite",
       "new",
       "new-file",
+      "switch-tab",
+      "close-tab",
     ].includes(name)
   ) {
     const fromHome = homeVisible || folderWaiting;
     folderWaiting = false;
-    if (name !== "open-entry") {
-      folder = null;
-      renderFolder();
-      showSidebar(false);
-    }
+    showSidebar(folder ? true : false);
     showHome(false);
     if (name === "new" || name === "new-file" || name === "editable-copy")
       mode(false);
     else if (fromHome) mode(true);
     if (name === "open-history") showSidebar("history");
     if (name === "open-favorite") showSidebar("favorites");
+    if (name !== "close-tab") await locateOpenedFolder();
+    if (
+      name === "close-tab" &&
+      documentTabs.length === 1 &&
+      !current.path &&
+      !current.dirty &&
+      !current.content
+    )
+      showHome(true);
   }
+  if (["save", "save-as"].includes(name) && previousPath !== current.path)
+    await locateOpenedFolder();
 }
-async function command(name: string, entry?: string, automatic = false) {
+async function command(
+  name: string,
+  entry?: string,
+  automatic = false,
+  openWith = openMode,
+  fragment?: string,
+) {
   if (automatic && (inline || !autoSave || !current.path || autoPaused)) return;
   const snippetDialog = el<HTMLDialogElement>("snippet-dialog");
   if (snippetDialog.open) {
@@ -2285,6 +2482,7 @@ async function command(name: string, entry?: string, automatic = false) {
   if (busy || !finishInline(true)) return;
   if (
     ["open-history", "open-favorite"].includes(name) &&
+    openWith !== "window" &&
     current.path?.toLowerCase() === entry?.toLowerCase()
   )
     return;
@@ -2298,6 +2496,8 @@ async function command(name: string, entry?: string, automatic = false) {
       "open-history",
       "open-favorite",
       "close",
+      "switch-tab",
+      "close-tab",
     ].includes(name)
   )
     return;
@@ -2325,6 +2525,25 @@ async function command(name: string, entry?: string, automatic = false) {
   status();
   try {
     await flushEdits();
+    if (name === "close-tab" && entry && entry !== current.id)
+      await nativeAction("switch-tab", false, entry);
+    if (name === "close") {
+      await refreshDocumentTabs();
+      // Resolve every parked draft before the native close guard can allow exit.
+      for (;;) {
+        const dirty = documentTabs.find(
+          (tab) => tab.id !== current.id && tab.dirty,
+        );
+        if (!dirty) break;
+        await nativeAction("switch-tab", false, dirty.id);
+        const answer = await confirmLeave();
+        if (answer === "cancel") return;
+        if (answer === "save") {
+          await nativeAction("save");
+          if (current.dirty) return;
+        } else await nativeAction("close-tab", true);
+      }
+    }
     if (name === "normalize-newlines") {
       const dialog = el<HTMLDialogElement>("normalize-dialog");
       const answer = await new Promise<string>((resolve) => {
@@ -2337,8 +2556,15 @@ async function command(name: string, entry?: string, automatic = false) {
       if (answer !== "convert") return;
     }
     let discard = false;
-    if (name === "external-edit" && (current.dirty || !current.path)) {
-      if ((await confirmLeave(true)) !== "save") return;
+    if (
+      ["external-edit", "open-window"].includes(name) &&
+      (current.dirty || !current.path)
+    ) {
+      if (
+        (await confirmLeave(name === "external-edit" ? true : "window")) !==
+        "save"
+      )
+        return;
       await nativeAction("save");
       if (current.dirty || !current.path) return;
     }
@@ -2354,8 +2580,10 @@ async function command(name: string, entry?: string, automatic = false) {
         "open-favorite",
         "reload",
         "close",
+        "close-tab",
       ].includes(name) &&
-      current.dirty
+      current.dirty &&
+      !(opensDocument(name) && openWith !== "replace")
     ) {
       const answer = await confirmLeave();
       if (answer === "cancel") return;
@@ -2364,15 +2592,22 @@ async function command(name: string, entry?: string, automatic = false) {
         if (current.dirty) return;
       } else discard = true;
     }
-    await nativeAction(name, discard, entry);
+    await nativeAction(name, discard, entry, openWith, fragment);
     el("error").hidden = true;
+    if (name === "open-link" && fragment && openWith !== "window") {
+      if (renderedSource !== current.content) renderPreview();
+      jumpLink(fragment);
+    }
   } catch (e) {
     if (automatic) autoPaused = true;
+    await refreshDocumentTabs().catch((e) => error(e));
     if (name === "open-link") attachmentError(e);
     else error(e);
   } finally {
-    await refreshHistory();
-    await refreshFavorites();
+    if (!automatic) {
+      await refreshHistory();
+      await refreshFavorites();
+    }
     busy = false;
     editor.dispatch({
       effects: readonly.reconfigure(EditorState.readOnly.of(current.readOnly)),
@@ -3401,7 +3636,8 @@ function mode(read: boolean, keepInlineSelection = false) {
   followOutline();
   document.body.classList.toggle("reading", read);
   reflectModes();
-  requestAnimationFrame(() => {
+  cancelAnimationFrame(restoreScrollFrame);
+  restoreScrollFrame = requestAnimationFrame(() => {
     if (current.id !== id || reading !== read || !anchor?.isConnected) return;
     previewScroll.scrollTop +=
       anchor.getBoundingClientRect().top -
@@ -3466,6 +3702,14 @@ async function init() {
   status();
   showHome(!current.path && !current.dirty && !current.content);
   if (!homeVisible) mode(true);
+  const initialFragment = await refreshDocumentTabs();
+  await locateOpenedFolder();
+  if (current.path && initialFragment) {
+    if (renderedSource !== current.content) renderPreview();
+    jumpLink(initialFragment);
+  }
+  el("tab-new").onclick = () => void command("new", undefined, false, "tab");
+  el("tab-open-window").onclick = () => void command("open-window");
   void getVersion()
     .then((version) => {
       el("home-version").textContent = `v${version}`;
@@ -3964,6 +4208,27 @@ async function init() {
       (event.target as HTMLInputElement).checked,
     );
   };
+  const saveOpeningSettings = () =>
+    saveSettings(
+      theme,
+      showWordCount,
+      typography,
+      navigation,
+      shortcuts,
+      appearance,
+      customCss,
+      titleFormat,
+      language,
+      showLinkPreview,
+      autoSave,
+      toolbarVisibility,
+      doubleClickEdit,
+      taskStrike,
+      el<HTMLInputElement>("setting-open-folder").checked,
+      el<HTMLSelectElement>("setting-open-mode").value as OpenMode,
+    );
+  el<HTMLInputElement>("setting-open-folder").onchange = saveOpeningSettings;
+  el<HTMLSelectElement>("setting-open-mode").onchange = saveOpeningSettings;
   el<HTMLInputElement>("setting-autosave").onchange = (event) => {
     saveSettings(
       theme,
@@ -4176,6 +4441,9 @@ async function init() {
   initShortcuts();
   document.addEventListener("keydown", handleShortcut, true);
   preview.addEventListener("click", (event) => {
+    // A preview control can be nested inside a Markdown image link. Cancel
+    // native navigation before any control-specific early return.
+    if ((event.target as Element).closest("a[href]")) event.preventDefault();
     const task = (event.target as Element).closest<HTMLInputElement>(
       "input[data-task-offset]",
     );
@@ -4195,7 +4463,8 @@ async function init() {
           annotations: isolateHistory.of("full"),
         });
         renderPreview();
-        el("inline-mode").focus();
+        if (reading) el("inline-mode").focus();
+        else editor.focus();
       } catch {
         error(t("任务位置已变化，请刷新后重试。"));
       }
@@ -4414,7 +4683,11 @@ async function init() {
     checkingDisk = true;
     try {
       const external = await invoke<boolean | null>("check_disk", { id });
-      if (relevant() && external !== null) {
+      if (
+        relevant() &&
+        external !== null &&
+        (current.external !== external || diskError)
+      ) {
         current.external = external;
         diskError = "";
         status();

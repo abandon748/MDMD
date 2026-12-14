@@ -147,7 +147,7 @@ export async function testOutlineLayout({
       );
     await step("outlineGap", 1).click();
     const next = await stored();
-    assert.equal(next.schemaVersion, 16);
+    assert.equal(next.schemaVersion, 17);
     assert.deepEqual(next.typography, {
       ...defaultTypography,
       ...old.typography,

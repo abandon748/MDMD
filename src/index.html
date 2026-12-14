@@ -8,6 +8,13 @@
     <script src="renderer.js" defer></script>
   </head>
   <body>
+    <nav id="document-tabs-bar" aria-label="文件导航" hidden>
+      <div id="document-tabs" role="tablist" aria-label="已打开的文件"></div>
+      <button id="tab-new" title="新建标签" aria-label="新建标签">＋</button>
+      <button id="tab-open-window" title="在独立窗口打开当前文件">
+        独立窗口 ↗
+      </button>
+    </nav>
     <div id="error" role="alert" hidden>
       <span id="error-text"></span
       ><button id="dismiss-error" aria-label="关闭错误提示">×</button>
@@ -696,6 +703,24 @@
             </p>
           </div>
           <div id="settings-general-content" hidden>
+            <label class="settings-option" for="setting-open-folder">
+              <input id="setting-open-folder" type="checkbox" />
+              <span>打开文件时同时打开所在文件夹</span>
+              <span
+                >在左侧显示所在目录，方便切换文件和浏览子目录；不会一次加载所有文件。</span
+              >
+            </label>
+            <div class="typography-row">
+              <label for="setting-open-mode">打开文件的方式</label>
+              <select id="setting-open-mode">
+                <option value="tab">同一窗口的新标签</option>
+                <option value="window">独立窗口</option>
+                <option value="replace">替换当前标签</option>
+              </select>
+            </div>
+            <p class="settings-note">
+              标签切换保留未保存修改；关闭标签或窗口时提示保存。独立窗口按钮会先要求保存当前文件。
+            </p>
             <div class="typography-row">
               <label for="setting-language">语言 / Language</label>
               <select

@@ -92,6 +92,11 @@ export async function testSidebarLayout({ page, root, dialog, waitFor }) {
   await page.locator("#inline-source").waitFor();
   await selected("inline-mode");
   await page.locator("#inline-cancel").click();
+  // Cancel ends the block draft. The manually selected mode persists.
+  await selected("inline-mode");
+  assert.equal(await page.locator(".inline-editor").count(), 0);
+  assert.equal((await native()).content, source);
+  await page.locator("#read-mode").click();
   await selected("read-mode");
   await page.locator("#split-mode").click();
   await selected("split-mode");

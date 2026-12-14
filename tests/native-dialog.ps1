@@ -62,7 +62,17 @@ if (!$Cancel -or $ExpectedFileName) {
     $filenameEdit = $null
     $filenameLabel = [regex]::Unescape('\u6587\u4ef6\u540d')
     for ($attempt = 0; $attempt -lt 5; $attempt++) {
-        $edits = $dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        # Explorer can replace controls while populating a new file dialog.
+        # Only retry this transient UIA error within the existing lookup bound.
+        try {
+            $edits = $dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+            if ($attempt -eq 4) { throw }
+            $dialog = $automation::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $pidCondition) |
+                Where-Object { $_.Current.ClassName -eq '#32770' } | Select-Object -First 1
+            if (!$dialog -or ($ExpectedTitle -and $dialog.Current.Name -ne $ExpectedTitle)) { throw }
+            continue
+        }
         foreach ($edit in $edits) {
             $parentId = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($edit).Current.AutomationId
             # Windows 11 folder pickers use Edit 1152; file/save pickers use 1148.

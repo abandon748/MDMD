@@ -276,6 +276,10 @@ export function createLinkPreview(
     dismissTimer = window.setTimeout(hide, 180);
   }
   preview.addEventListener("mouseover", (event) => {
+    if ((event.target as Element).closest("[data-preview-tool]")) {
+      hide();
+      return;
+    }
     const link = (event.target as Element).closest<HTMLAnchorElement>(
       "a[href]",
     );
@@ -283,6 +287,10 @@ export function createLinkPreview(
   });
   preview.addEventListener("mouseout", leave);
   preview.addEventListener("focusin", (event) => {
+    if ((event.target as Element).closest("[data-preview-tool]")) {
+      hide();
+      return;
+    }
     const link = (event.target as Element).closest<HTMLAnchorElement>(
       "a[href]",
     );

@@ -83,6 +83,70 @@ body {
   flex: 1;
   min-height: 0;
 }
+#document-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px 0;
+  flex: 0 0 36px;
+  min-width: 0;
+  background: var(--soft);
+  border-bottom: 1px solid var(--border);
+}
+#document-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-self: stretch;
+}
+.document-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 240px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
+}
+.document-tab.active {
+  background: var(--surface);
+  border-color: var(--border);
+}
+.document-tab button {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 7px;
+  min-height: 26px;
+  padding: 2px 8px;
+}
+.document-tab [role="tab"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 70px;
+  max-width: 200px;
+  text-align: left;
+}
+.document-tab.active [role="tab"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.document-tab button:hover {
+  background: var(--hover);
+}
+#tab-new,
+#tab-open-window {
+  flex: 0 0 auto;
+  padding: 2px 10px;
+  min-height: 26px;
+  margin-bottom: 3px;
+}
+#tab-open-window {
+  margin-left: auto;
+}
 #error {
   flex-shrink: 0;
 }
@@ -1925,6 +1989,7 @@ pre[data-line-numbers="true"] .code-line::before {
 }
 #setting-palette,
 #setting-corners,
+#setting-open-mode,
 #setting-title-format,
 #setting-language,
 #palette-select {
@@ -2094,6 +2159,7 @@ pre[data-line-numbers="true"] .code-line::before {
 }
 
 #setting-title-format,
+#setting-open-mode,
 #setting-language {
   margin-left: auto;
 }

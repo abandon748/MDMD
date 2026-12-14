@@ -101,7 +101,7 @@ impl Document {
         doc.save(&target, None)?;
         Ok(doc)
     }
-    fn new_target(path: &Path) -> Result<PathBuf> {
+    pub(crate) fn new_target(path: &Path) -> Result<PathBuf> {
         let mut path = path.to_path_buf();
         match path.extension().and_then(|s| s.to_str()) {
             None => {
@@ -226,6 +226,10 @@ impl Document {
         if self.state.read_only {
             return Err(self.state.read_only_reason.clone());
         }
+        // Keep the draft editable, but never persist a file that open() rejects.
+        if self.state.content.contains('\0') {
+            return Err("文档包含空字符（NUL），请删除空字符后再保存。".into());
+        }
         let same = self.path.as_deref().map(|p| p == target).unwrap_or(false);
         let expected = if same {
             self.disk_hash.clone()
@@ -292,6 +296,14 @@ pub fn atomic_save(target: &Path, bytes: &[u8], expected: Option<&str>) -> Resul
         file.write_all(bytes).map_err(io_error)?;
         file.sync_all().map_err(io_error)?;
         drop(file);
+        // Cooperating windows must compare and replace as one operation. Keep
+        // the slow staging write outside this per-target critical section.
+        #[cfg(windows)]
+        let _guard = crate::integration::ProcessLock::named(&format!(
+            r"Local\MDMD.Save.{}",
+            hash(display_path(target).to_lowercase().as_bytes())
+        ))
+        .map_err(|_| "其他窗口正在保存此文件，请稍后重试。")?;
         if current_hash(target)?.as_deref() != expected {
             return Err("保存期间文件被外部修改，已取消替换。".into());
         }
@@ -374,6 +386,50 @@ fn platform_replace(target: &Path, temp: &Path, backup: Option<&Path>) -> std::i
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn audit_nul_draft_never_overwrites_readable_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("old.md");
+        fs::write(&file, "before").unwrap();
+        let mut doc = Document::open(&file).unwrap();
+        let target = doc.path().unwrap().to_path_buf();
+        doc.update(&doc.state.id.clone(), 1, "a\0b".into()).unwrap();
+        assert!(doc.save(&target, None).is_err());
+        assert!(doc.state.dirty);
+        assert_eq!(Document::open(&file).unwrap().state.content, "before");
+        doc.update(&doc.state.id.clone(), 2, "ab".into()).unwrap();
+        doc.save(&target, None).unwrap();
+        assert_eq!(fs::read_to_string(file).unwrap(), "ab");
+    }
+
+    #[test]
+    fn audit_concurrent_writers_only_one_replaces_the_same_baseline() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("共享.md");
+        let original = vec![b'a'; 1024 * 1024];
+        fs::write(&file, &original).unwrap();
+        let expected = hash(&original);
+        let barrier = std::sync::Barrier::new(4);
+        let results = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..4)
+                .map(|i| {
+                    let (path, ready, digest) = (&file, &barrier, &expected);
+                    scope.spawn(move || {
+                        ready.wait();
+                        atomic_save(path, &[b'0' + i], Some(digest))
+                    })
+                })
+                .collect();
+            threads
+                .into_iter()
+                .map(|t| t.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        let backup = results.into_iter().find_map(Result::ok).flatten().unwrap();
+        assert_eq!(fs::read(backup).unwrap(), original);
+    }
+
     #[test]
     fn retry_acknowledged_edit_without_accepting_stale_or_changed_content() {
         let mut doc = Document::new();

@@ -13,6 +13,7 @@ mod language;
 mod link_preview;
 mod output;
 mod storage;
+mod tabs;
 mod versions;
 use base64::Engine;
 use document::{Document, Snapshot};
@@ -28,6 +29,8 @@ use tauri_plugin_dialog::DialogExt;
 
 struct AppState {
     doc: Mutex<Document>,
+    tabs: Mutex<tabs::Tabs>,
+    initial_fragment: Option<String>,
     folder: Mutex<Option<folder::Folder>>,
     history: Mutex<history::History>,
     favorites: Mutex<favorites::Favorites>,
@@ -508,6 +511,11 @@ async fn navigate_folder(
     .map_err(|e| e.to_string())?
 }
 
+#[derive(serde::Serialize)]
+struct EditAck {
+    dirty: bool,
+}
+
 #[tauri::command]
 async fn document_edit(
     app: tauri::AppHandle,
@@ -515,12 +523,16 @@ async fn document_edit(
     id: String,
     revision: u64,
     content: String,
-) -> Result<Snapshot, String> {
+) -> Result<EditAck, String> {
     let mut doc = state.doc.lock().map_err(|e| e.to_string())?;
+    let was_dirty = doc.state.dirty;
     doc.update(&id, revision, content)?;
-    let s = doc.snapshot();
-    let _ = title(&app, &s);
-    Ok(s)
+    if was_dirty != doc.state.dirty {
+        let _ = title(&app, &doc.state);
+    }
+    Ok(EditAck {
+        dirty: doc.state.dirty,
+    })
 }
 
 #[derive(serde::Serialize)]
@@ -528,6 +540,36 @@ struct ActionSnapshot {
     #[serde(flatten)]
     document: Snapshot,
     cancelled: bool,
+}
+
+#[derive(serde::Serialize)]
+struct WorkspaceSnapshot {
+    tabs: Vec<tabs::Tab>,
+    folder: Option<folder::Folder>,
+    initial_fragment: Option<String>,
+}
+
+#[tauri::command]
+fn document_tabs(state: State<'_, Shared>) -> Result<WorkspaceSnapshot, String> {
+    let doc = state.doc.lock().map_err(|e| e.to_string())?;
+    Ok(WorkspaceSnapshot {
+        tabs: state.tabs.lock().map_err(|e| e.to_string())?.view(&doc),
+        folder: state.folder.lock().map_err(|e| e.to_string())?.clone(),
+        initial_fragment: state.initial_fragment.clone(),
+    })
+}
+
+fn launch_window(path: &Path, fragment: Option<&str>) -> Result<(), String> {
+    // Separate processes retain the existing document/IPC isolation.
+    let mut child = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+    child.arg(path);
+    if let Some(anchor) = fragment.filter(|s| !s.is_empty()) {
+        child.arg(format!("--mdmd-anchor={anchor}"));
+    }
+    child
+        .spawn()
+        .map_err(|e| format!("无法打开独立窗口：{e}"))?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -539,6 +581,8 @@ async fn document_action(
     name: String,
     discard: bool,
     entry: Option<String>,
+    open_mode: Option<String>,
+    fragment: Option<String>,
 ) -> Result<ActionSnapshot, String> {
     let shared = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -546,6 +590,22 @@ async fn document_action(
         if doc.state.id != id || doc.state.revision != revision {
             return Err("文档版本已变化，请重试。".into());
         }
+        let open_mode = open_mode.as_deref().unwrap_or("replace");
+        if !["replace", "tab", "window"].contains(&open_mode) {
+            return Err("未知文件打开方式。".into());
+        }
+        let opening = [
+            "open",
+            "open-entry",
+            "open-link",
+            "open-history",
+            "open-favorite",
+            "new",
+            "new-file",
+            "home",
+        ]
+        .contains(&name.as_str());
+        let preserve = opening && open_mode != "replace";
         if [
             "home",
             "open",
@@ -557,17 +617,47 @@ async fn document_action(
             "new-file",
             "reload",
             "close",
+            "close-tab",
         ]
         .contains(&name.as_str())
             && doc.state.dirty
             && !discard
+            && !preserve
         {
             return Err("存在未保存修改，请先保存或明确放弃修改。".into());
         }
         let old_id = doc.state.id.clone();
         let old_path = doc.state.path.clone();
+        let previous = opening.then(|| doc.clone());
+        let previous_folder = if opening {
+            shared.folder.lock().map_err(|e| e.to_string())?.clone()
+        } else {
+            None
+        };
         let mut cancelled = false;
         match name.as_str() {
+            "switch-tab" => {
+                let mut folders = shared.folder.lock().map_err(|e| e.to_string())?;
+                shared.tabs.lock().map_err(|e| e.to_string())?.switch(
+                    &mut doc,
+                    &mut folders,
+                    entry.as_deref().ok_or("未指定标签。")?,
+                )?;
+            }
+            "close-tab" => {
+                let mut folders = shared.folder.lock().map_err(|e| e.to_string())?;
+                shared
+                    .tabs
+                    .lock()
+                    .map_err(|e| e.to_string())?
+                    .close(&mut doc, &mut folders);
+            }
+            "open-window" => {
+                if doc.state.dirty {
+                    return Err("请先保存修改再在独立窗口打开。".into());
+                }
+                launch_window(doc.path().ok_or("请先保存文件。")?, None)?;
+            }
             "open-history" | "open-favorite" => {
                 let entry = entry.as_deref().ok_or("未指定条目。")?;
                 let favorite = name == "open-favorite";
@@ -651,6 +741,11 @@ async fn document_action(
                     .blocking_save_file()
                 {
                     let path = file.into_path().map_err(|e| e.to_string())?;
+                    shared
+                        .tabs
+                        .lock()
+                        .map_err(|e| e.to_string())?
+                        .check_new_path(&doc, &path)?;
                     let created = Document::create(&path)?;
                     *doc = created;
                     *shared.folder.lock().map_err(|e| e.to_string())? = None;
@@ -688,7 +783,13 @@ async fn document_action(
                     dialog = dialog.set_directory(parent);
                 }
                 if let Some(file) = dialog.blocking_save_file() {
-                    let copy = doc.editable_copy(&file.into_path().map_err(|e| e.to_string())?)?;
+                    let path = file.into_path().map_err(|e| e.to_string())?;
+                    shared
+                        .tabs
+                        .lock()
+                        .map_err(|e| e.to_string())?
+                        .check_new_path(&doc, &path)?;
+                    let copy = doc.editable_copy(&path)?;
                     *doc = copy;
                     *shared.folder.lock().map_err(|e| e.to_string())? = None;
                 } else {
@@ -723,7 +824,20 @@ async fn document_action(
                             .join(file.file_name().ok_or("无效文件名")?)
                     }
                 };
-                let expected = document::read_optional(&target)?.map(|b| document::hash(&b));
+                if shared
+                    .tabs
+                    .lock()
+                    .map_err(|e| e.to_string())?
+                    .owns_path(&target)
+                {
+                    return Err("该文件已在另一标签中打开，请切换到该标签或选择其他文件名。".into());
+                }
+                // For in-place saves Document::save compares its own disk baseline.
+                let expected = if doc.path() == Some(&target) {
+                    None
+                } else {
+                    document::read_optional(&target)?.map(|b| document::hash(&b))
+                };
                 doc.save(&target, expected)?;
             }
             "external-edit" => {
@@ -743,10 +857,32 @@ async fn document_action(
                     .launch(path)?;
             }
             "close" => {
+                if shared.tabs.lock().map_err(|e| e.to_string())?.has_dirty() {
+                    return Err("其他标签还有未保存修改，请先处理后再关闭窗口。".into());
+                }
                 shared.allow_close.store(true, Ordering::Relaxed);
                 app.exit(0);
             }
             _ => return Err("未知命令。".into()),
+        }
+        if let Some(previous) = previous {
+            if old_id != doc.state.id {
+                let mut folders = shared.folder.lock().map_err(|e| e.to_string())?;
+                if open_mode == "window" && name != "home" && doc.path().is_some() {
+                    let result = launch_window(doc.path().unwrap(), fragment.as_deref());
+                    *doc = previous;
+                    *folders = previous_folder;
+                    result?;
+                } else {
+                    shared.tabs.lock().map_err(|e| e.to_string())?.opened(
+                        &mut doc,
+                        &mut folders,
+                        previous,
+                        previous_folder,
+                        preserve,
+                    );
+                }
+            }
         }
         let opened = old_id != doc.state.id
             && [
@@ -974,6 +1110,11 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(AppState {
             doc: Mutex::new(doc),
+            tabs: Mutex::new(tabs::Tabs::default()),
+            initial_fragment: std::env::args()
+                .nth(2)
+                .and_then(|arg| arg.strip_prefix("--mdmd-anchor=").map(str::to_owned))
+                .filter(|s| s.len() <= 4096 && !s.chars().any(char::is_control)),
             folder: Mutex::new(None),
             history: Mutex::new(history::History::load(Err("尚未初始化".into()))),
             favorites: Mutex::new(favorites::Favorites::load(Err("尚未初始化".into()))),
@@ -988,6 +1129,7 @@ fn main() {
         }))
         .invoke_handler(tauri::generate_handler![
             document_state,
+            document_tabs,
             configure_external_editor,
             system_integration,
             application_icon,

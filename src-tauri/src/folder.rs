@@ -19,8 +19,13 @@ pub struct Folder {
     pub empty: bool,
 }
 
-fn plain_metadata(path: &Path) -> Result<Option<fs::Metadata>, String> {
-    let metadata = fs::symlink_metadata(path).map_err(|e| format!("无法读取文件：{e}"))?;
+fn plain_metadata(path: &Path, scanning: bool) -> Result<Option<fs::Metadata>, String> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        // A file may disappear after read_dir returned its name.
+        Err(e) if scanning && e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("无法读取文件：{e}")),
+    };
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -31,7 +36,7 @@ fn plain_metadata(path: &Path) -> Result<Option<fs::Metadata>, String> {
     Ok((!metadata.file_type().is_symlink()).then_some(metadata))
 }
 fn regular_file(path: &Path) -> Result<bool, String> {
-    Ok(plain_metadata(path)?.is_some_and(|m| m.is_file()))
+    Ok(plain_metadata(path, false)?.is_some_and(|m| m.is_file()))
 }
 
 impl Folder {
@@ -47,7 +52,7 @@ impl Folder {
             return Err("目录超出导航根目录。".into());
         }
         for part in path.ancestors() {
-            if !plain_metadata(part)?.is_some_and(|m| m.is_dir()) {
+            if !plain_metadata(part, false)?.is_some_and(|m| m.is_dir()) {
                 return Err("目录已失效或已被替换为链接。".into());
             }
             if part == root {
@@ -80,16 +85,16 @@ impl Folder {
         // ponytail: one immediate-directory snapshot; add pagination if measured large-directory costs require it.
         for entry in entries {
             let entry = entry.map_err(|e| format!("无法读取文件夹条目：{e}"))?;
-            folder.empty = false;
             let path = entry.path();
             let ext = path
                 .extension()
                 .and_then(|s| s.to_str())
                 .unwrap_or("")
                 .to_lowercase();
-            let Some(metadata) = plain_metadata(&path)? else {
+            let Some(metadata) = plain_metadata(&path, true)? else {
                 continue;
             };
+            folder.empty = false;
             if metadata.is_dir()
                 || (metadata.is_file() && ["md", "markdown", "mdown"].contains(&ext.as_str()))
             {
@@ -178,6 +183,10 @@ mod tests {
     use super::*;
     #[test]
     fn folder_snapshot_filters_sorts_and_distinguishes_empty() {
+        let transient = tempfile::tempdir().unwrap();
+        let gone = transient.path().join("gone.md");
+        assert!(plain_metadata(&gone, true).unwrap().is_none());
+        assert!(regular_file(&gone).unwrap_err().contains("无法读取"));
         let dir = tempfile::tempdir().unwrap();
         assert!(Folder::read(dir.path()).unwrap().empty);
         fs::create_dir(dir.path().join("子目录.md")).unwrap();
@@ -230,7 +239,8 @@ mod tests {
         fs::remove_file(&file).unwrap();
         assert!(Folder::locate(Some(&nested), &nested.path.join("current.md")).is_err());
         fs::remove_dir(child.join("deep")).unwrap();
-        assert!(nested.navigate("child", Some("deep")).is_err());
+        let missing = nested.navigate("child", Some("deep")).err().unwrap();
+        assert!(missing.contains("无法读取"));
         assert_eq!(nested.directories, ["deep"]);
     }
 }

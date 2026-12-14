@@ -222,7 +222,10 @@ impl Icons {
         Ok(format!("\"{}\",0", p.to_string_lossy()))
     }
     pub fn location(&self) -> Result<Option<String>, String> {
-        Ok(Some(self.location_for(&self.record()?)?))
+        let record = self.record()?;
+        // A stale asset must never be advertised to Windows as a usable icon.
+        self.asset(&record)?;
+        Ok(Some(self.location_for(&record)?))
     }
     pub fn view(&self, cancelled: bool) -> View {
         let record = self.record();
@@ -559,6 +562,28 @@ fn prepare_links(root: &Path, exe: &Path, icon: &Path) -> Result<Vec<LinkChange>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn registration_rejects_missing_or_changed_icon_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let icons = Icons {
+            root: dir.path().to_owned(),
+            hwnd: 0,
+            handles: None,
+            warning: None,
+            shortcuts: 0,
+        };
+        let id = hash(DEFAULT);
+        let record = serde_json::json!({ "schema": 1, "file": id });
+        fs::write(dir.path().join("icon.json"), record.to_string()).unwrap();
+        assert_eq!(icons.location().unwrap_err(), "icon-missing");
+        let file = dir.path().join("icons").join(format!("{id}.ico"));
+        fs::create_dir(dir.path().join("icons")).unwrap();
+        fs::write(&file, DEFAULT).unwrap();
+        assert!(icons.location().unwrap().unwrap().contains(&id));
+        fs::write(&file, "changed").unwrap();
+        assert_eq!(icons.location().unwrap_err(), "icon-missing");
+    }
+
     #[test]
     fn bounded_ico_validation() {
         validate(DEFAULT).unwrap();

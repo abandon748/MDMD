@@ -72,7 +72,7 @@ export async function testSplitBreaks({
     assert(!(await page.locator("#setting-swapPanes").isChecked()));
     await toggle("swapPanes", true);
     const value = await stored();
-    assert.equal(value.schemaVersion, 16);
+    assert.equal(value.schemaVersion, 17);
     assert.deepEqual(value.typography, {
       ...defaultTypography,
       ...old.typography,

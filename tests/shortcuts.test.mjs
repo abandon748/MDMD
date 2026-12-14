@@ -313,7 +313,7 @@ export async function testShortcuts({ page, root, dialog, waitFor, restart }) {
   page = await restart();
   await ready();
   assert.equal(await raw(), persistent);
-  assert.equal(JSON.parse(persistent).schemaVersion, 16);
+  assert.equal(JSON.parse(persistent).schemaVersion, 17);
   assert.equal(JSON.parse(persistent).navigation.history, false);
   assert.equal(JSON.parse(persistent).theme, "dark");
   assert.equal((await config()).overrides.typora.open, "Ctrl+Shift+O");
@@ -352,7 +352,7 @@ export async function testShortcuts({ page, root, dialog, waitFor, restart }) {
     assert.equal(await raw(), text);
     await scheme("obsidian");
     const stored = JSON.parse(await raw());
-    assert.equal(stored.schemaVersion, 16);
+    assert.equal(stored.schemaVersion, 17);
     assert.equal(stored.showWordCount, false);
     assert.equal(stored.theme, old.theme || "system");
     assert.deepEqual(stored.typography, {

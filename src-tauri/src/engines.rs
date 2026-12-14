@@ -155,12 +155,21 @@ impl Manager {
             .collect()
     }
     pub fn stop(&self, id: &str) -> Result<View> {
-        let state = self.view()?;
+        let state = self.state.lock().map_err(|_| "engine-busy")?;
         if state.busy.as_deref() != Some(id) || state.committing {
             return Err("engine-busy".into());
         }
         self.cancel.store(true, Ordering::SeqCst);
-        Ok(state)
+        Ok(state.clone())
+    }
+    fn begin_commit(&self) -> Result<()> {
+        // Check under the same lock as stop(), so only one transition can win.
+        let mut state = self.state.lock().map_err(|_| "engine-busy")?;
+        if self.cancel.load(Ordering::SeqCst) {
+            return Err("engine-cancelled".into());
+        }
+        state.committing = true;
+        Ok(())
     }
     pub fn start(self: &Arc<Self>, id: &str) -> Result<View> {
         let spec = spec(id)?;
@@ -217,8 +226,7 @@ impl Manager {
                 crate::storage::write_atomic(&stage.join(&file.sha256), &bytes)
                     .map_err(|_| "engine-write")?;
             }
-            self.progress(0)?;
-            self.state.lock().map_err(|_| "engine-busy")?.committing = true;
+            self.begin_commit()?;
             for file in &spec.files {
                 if checked(&self.root, file).is_err() {
                     let bytes = fs::read(stage.join(&file.sha256)).map_err(|_| "engine-read")?;
@@ -402,6 +410,21 @@ fn download(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cancellation_and_commit_are_mutually_exclusive() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Manager::new(dir.path().to_owned());
+        manager.state.lock().unwrap().busy = Some("test".into());
+        assert!(manager.stop("wrong").is_err());
+        manager.stop("test").unwrap();
+        assert_eq!(manager.begin_commit().unwrap_err(), "engine-cancelled");
+        assert!(!manager.view().unwrap().committing);
+        manager.cancel.store(false, Ordering::SeqCst);
+        manager.begin_commit().unwrap();
+        assert!(manager.stop("test").is_err());
+        assert!(!manager.cancel.load(Ordering::SeqCst));
+    }
+
     #[test]
     fn manifest_and_cache_integrity() {
         let all = specs();

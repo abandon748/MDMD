@@ -315,7 +315,7 @@ export async function testAppearance({ page, root, dialog, restart, waitFor }) {
   assert.equal(await raw(), JSON.stringify(legacy));
   await corner("square");
   const next = await stored();
-  assert.equal(next.schemaVersion, 16);
+  assert.equal(next.schemaVersion, 17);
   assert.deepEqual(next.typography, legacy.typography);
   assert.deepEqual(next.shortcuts, legacy.shortcuts);
   assert.deepEqual(next.navigation, legacy.navigation);

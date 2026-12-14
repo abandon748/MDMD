@@ -103,8 +103,33 @@ export async function testOutput({ page, root, dialog, waitFor }) {
   assert(!emptyHtml.includes("从一页文字开始"));
   assert(!emptyHtml.includes('class="welcome"'));
   await page.locator("#output-close").click();
+
+  // Equal source text in a different document must not reuse a cleared preview.
+  const body = "x".repeat(1024 * 1024);
+  const large = "# 大文档\n\n" + body + "\n\n正文末尾";
+  const openLarge = async (name) => {
+    const pathName = path.join(root, name);
+    await writeFile(pathName, large);
+    await page.locator("#open").click();
+    await dialog(pathName);
+    await page.locator("#open:not(:disabled)").waitFor();
+  };
+  await openLarge("大文档甲.md");
+  await page.locator("#refresh").click();
+  assert.equal(await page.locator("#preview h1").innerText(), "大文档");
+  await openLarge("大文档乙.md");
+  await page.locator("#output-open").click();
+  await page.locator("#output-html").click();
+  const largeTarget = path.join(root, "large.html");
+  await dialog(largeTarget);
+  await page.locator("#output-html:not(:disabled)").waitFor();
+  const largeHtml = await readFile(largeTarget, "utf8");
+  assert(largeHtml.includes("<title>大文档乙.md</title>"));
+  assert(largeHtml.includes(body), "export retains the full 1 MiB paragraph");
+  assert(largeHtml.includes("正文末尾"));
+  await page.locator("#output-close").click();
   console.log(
-    "PASS: HTML real image/KaTeX/Mermaid resources, offline reopen, style choices, missing-resource refusal, cancel, collision refusal, empty document exclusion and source preservation.",
+    "PASS: HTML real image/KaTeX/Mermaid resources, offline reopen, style choices, missing-resource refusal, cancel, collision refusal, empty document exclusion, identical large documents and source preservation.",
   );
   await page.locator("#home-back").click();
   await page.locator("#home-open:not(:disabled)").waitFor();

@@ -60,7 +60,7 @@ export async function testTitleFormat({
   assert.equal(await raw(), null);
   await settings();
   await select("name");
-  assert.equal((await stored()).schemaVersion, 16);
+  assert.equal((await stored()).schemaVersion, 17);
   assert.equal((await stored()).titleFormat, "name");
   await title("MDMD");
   const base = await stored();

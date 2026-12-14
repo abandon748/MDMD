@@ -60,7 +60,9 @@ export async function testTheme({ page, root, dialog, restart, waitFor }) {
   await page.locator("#settings-general").click();
   await page.locator("#setting-wordcount").uncheck();
   assert.deepEqual(JSON.parse(await stored()), {
-    schemaVersion: 16,
+    schemaVersion: 17,
+    openParentFolder: false,
+    openMode: "tab",
     taskStrike: true,
     doubleClickEdit: false,
     toolbarVisibility: {
@@ -135,7 +137,9 @@ export async function testTheme({ page, root, dialog, restart, waitFor }) {
   assert(await page.locator("#theme-system").isChecked());
   await choose("dark");
   assert.deepEqual(JSON.parse(await stored()), {
-    schemaVersion: 16,
+    schemaVersion: 17,
+    openParentFolder: false,
+    openMode: "tab",
     taskStrike: true,
     doubleClickEdit: false,
     toolbarVisibility: {

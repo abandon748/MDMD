@@ -1,8 +1,8 @@
 import MarkdownIt from "markdown-it";
 import DOMPurify from "dompurify";
 import { invoke } from "@tauri-apps/api/core";
-import { installExtensions } from "./extensions";
-import { t } from "./i18n";
+import { installExtensions } from "./extensions.ts";
+import { t } from "./i18n.ts";
 const parser = installExtensions(
   new MarkdownIt({ html: false, linkify: true }),
 );
@@ -27,12 +27,19 @@ export async function renderEmbeds(
   changed: () => void,
 ) {
   let count = 0;
+  const markFailed = (node: HTMLElement) => {
+    node.dataset.embedStatus = "failed";
+    node.title = t("嵌入读取失败或超过限制；原引用保留，修复后刷新。");
+  };
   for (const node of preview.querySelectorAll<HTMLElement>("[data-embed]")) {
     if (!valid()) return;
+    if (++count > 10) {
+      markFailed(node);
+      continue;
+    }
     const path = node.dataset.embed!;
     node.dataset.embedStatus = "loading";
     try {
-      if (++count > 10) throw Error("limit");
       const source = await invoke<{ content: string }>("preview_link", {
         id,
         kind: "markdown",
@@ -55,24 +62,26 @@ export async function renderEmbeds(
         "img[data-local-src]",
       )) {
         const link = relative(path, img.dataset.localSrc!);
-        img.src = await invoke<string>("read_image", {
+        const data = await invoke<string>("read_image", {
           id,
           relative: decodeURIComponent(link),
         });
+        if (!valid()) return;
+        img.src = data;
         await img.decode();
+        if (!valid()) return;
       }
-      if (!valid()) return;
       const link = document.createElement("a");
       link.href = path;
       link.textContent = path;
       node.replaceChildren(link, body);
       node.dataset.embedStatus = "ready";
-      changed();
     } catch {
       if (!valid()) return;
-      node.dataset.embedStatus = "failed";
-      node.title = t("嵌入读取失败或超过限制；原引用保留，修复后刷新。");
-      changed();
+      markFailed(node);
+      continue;
     }
+    // Only a replaced body changes the text used by the full-document counter.
+    changed();
   }
 }

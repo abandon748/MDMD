@@ -1,4 +1,5 @@
 import { testCollectionsSelection } from "./collections-selection.test.mjs";
+import { testDocumentTabs } from "./document-tabs.test.mjs";
 import { testSidebarLayout } from "./sidebar-layout.test.mjs";
 import { testUiFocus } from "./ui-focus.test.mjs";
 import { testDemoCompat } from "./demo-compat.test.mjs";
@@ -62,6 +63,7 @@ import { testVisibility } from "./navigation-visibility.test.mjs";
 
 const run = promisify(execFile);
 const collectionsRun = process.argv.includes("--collections-selection");
+const documentTabsRun = process.argv.includes("--document-tabs");
 const sidebarRun = process.argv.includes("--sidebar-layout");
 const uiFocusRun = process.argv.includes("--ui-focus");
 const demoRun = process.argv.includes("--demo-compat");
@@ -175,6 +177,7 @@ const outlineRun = process.argv.includes("--outline") || historyRun;
 const navigationRun = process.argv.includes("--navigation") || outlineRun;
 const folderRun = process.argv.includes("--folder") || navigationRun;
 const settingsRun =
+  documentTabsRun ||
   pastedListsRun ||
   collectionsRun ||
   enhancementsRun ||
@@ -308,6 +311,31 @@ async function closeWindow() {
     { timeout: 10000, windowsHide: true },
   );
 }
+// Only replacement prompts before opening another document or returning home.
+// Exercise the real preference, leaving fresh profiles in their default tab mode.
+async function useReplaceMode(page) {
+  await page
+    .locator(
+      "#home-settings:visible:enabled, #document-settings:visible:enabled",
+    )
+    .click();
+  await page.locator("#settings-general").click();
+  const mode = page.locator("#setting-open-mode");
+  await mode.selectOption("replace");
+  assert.equal(await mode.inputValue(), "replace");
+  await page.locator("#settings-close").click();
+}
+const readSettings = (page) =>
+  page.evaluate(() => localStorage.getItem("mdmd.settings"));
+async function restoreSettings(page, original) {
+  if ((await readSettings(page)) === original) return;
+  await page.evaluate((raw) => {
+    if (raw === null) localStorage.removeItem("mdmd.settings");
+    else localStorage.setItem("mdmd.settings", raw);
+  }, original);
+  await page.reload();
+  await page.locator("#home-settings:enabled").waitFor();
+}
 const errors = [];
 async function connectPage() {
   await waitFor(async () => {
@@ -331,8 +359,17 @@ async function connectPage() {
 }
 try {
   let page = await connectPage();
+  const replacementTests = new Set([
+    testAttachments,
+    testSnippets,
+    testFormatEdit,
+    testTableEdit,
+    testInlineEdit,
+    testSessionSave,
+  ]);
   for (const test of [
     ...(collectionsRun ? [testCollectionsSelection] : []),
+    ...(documentTabsRun ? [testDocumentTabs] : []),
     ...(enhancementsRun ? [testEnhancements] : []),
     ...(inlineModeRun ? [testInlineMode] : []),
     ...(demoRun ? [testDemoCompat] : []),
@@ -378,12 +415,17 @@ try {
     ...(typographyRun ? [testTypography] : []),
     ...(themeRun ? [testTheme] : []),
   ]) {
+    const replace = replacementTests.has(test);
+    const isolateMode = replace || test === testDocumentTabs;
+    const previousSettings = isolateMode ? await readSettings(page) : null;
+    if (replace) await useReplaceMode(page);
     page = await test({
       page,
       root,
       integrationId,
       engineFixture: fixture,
       processId: () => app.pid,
+      closeWindow,
       dialog,
       waitFor,
       nativeTitle: async () => {
@@ -414,6 +456,7 @@ try {
         return connectPage();
       },
     });
+    if (isolateMode) await restoreSettings(page, previousSettings);
   }
   if (process.argv.includes("--focused")) {
     assert.deepEqual(errors, []);
@@ -421,6 +464,10 @@ try {
       "PASS: focused feature chain; shared regressions skipped explicitly.",
     );
   } else {
+    // Favorites and history run as part of the outline chain. All three
+    // exercise cancelling an open with unsaved changes.
+    const previousSettings = outlineRun ? await readSettings(page) : null;
+    if (outlineRun) await useReplaceMode(page);
     if (favoritesRun) {
       const store = path.join(root, "app-data", "favorites.json"),
         historyStore = path.join(root, "app-data", "history.json");
@@ -1408,6 +1455,7 @@ try {
       console.log(
         "PASS: H1-H6 hierarchy/skipped levels/Setext, duplicate source-line jumps, empty headings/documents, keyboard collapse/current ancestor, refresh/tab/cancel preservation, preview scroll tracking/focus, source line updates/heading edit/undo, large-document manual refresh, responsive outline.",
       );
+      await restoreSettings(page, previousSettings);
     }
     if (settingsRun) {
       await page.locator("#home-settings:not([disabled])").waitFor();
@@ -1501,7 +1549,9 @@ try {
           JSON.parse(localStorage.getItem("mdmd.settings")),
         ),
         {
-          schemaVersion: 16,
+          schemaVersion: 17,
+          openParentFolder: false,
+          openMode: "tab",
           taskStrike: true,
           doubleClickEdit: false,
           toolbarVisibility: {
@@ -1565,6 +1615,7 @@ try {
       assert.equal(await readFile(file, "utf8"), original);
       await page.keyboard.press("Control+,");
       await page.locator("#settings-general").click();
+      await page.locator("#setting-open-mode").selectOption("replace");
       await closeWindow();
       await page.locator("#confirm-dialog[open]").waitFor();
       assert(await modal.isHidden());
@@ -1688,6 +1739,9 @@ try {
         "PASS: settings entry/layout/focus/shortcuts, immediate shared counter visibility, dirty document preservation/close guard, real process restart persistence, write failure rollback/retry, corrupt record recovery, future schema protection.",
       );
     }
+    // The settings migration above restores the default mode. The shared
+    // folder, home and editor cases below test save/discard/cancel on replace.
+    await useReplaceMode(page);
     if (folderRun) {
       await page.setViewportSize({ width: 1320, height: 860 });
       await page.locator("#home-folder:not([disabled])").waitFor();
@@ -2173,7 +2227,7 @@ try {
       assert.equal(await page.locator(".home-name h1").innerText(), "MDMD");
       await waitFor(
         async () =>
-          (await page.locator("#home-version").innerText()) === "v0.2.1",
+          (await page.locator("#home-version").innerText()) === "v0.3.0",
         "app version",
       );
       assert.equal(await page.locator(".home-paper").count(), 1);

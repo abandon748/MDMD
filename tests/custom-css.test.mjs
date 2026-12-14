@@ -55,7 +55,7 @@ export async function testCustomCss({ page, root, dialog, restart, waitFor }) {
   await source("h1 { color: #123456; }");
   await enabled(true);
   await apply();
-  assert.equal((await stored()).schemaVersion, 16);
+  assert.equal((await stored()).schemaVersion, 17);
   assert.deepEqual((await stored()).customCss, {
     enabled: true,
     source: "h1 { color: #123456; }",

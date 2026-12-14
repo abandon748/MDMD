@@ -2,14 +2,21 @@
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, readFile, access } from "node:fs/promises";
 import path from "node:path";
 import net from "node:net";
 import { chromium } from "playwright-core";
 const exec = promisify(execFile);
 const root = path.resolve(`test-results/release-${Date.now()}`);
 await mkdir(root, { recursive: true });
-const executable = path.resolve("../../release/MDMD.exe");
+const release = path.resolve(process.env.MDMD_RELEASE_DIR || "../../release");
+const executable = path.join(release, "MDMD.exe");
+const guide = await readFile(path.join(release, "使用说明.md"), "utf8");
+assert.equal(guide, await readFile("packaging/使用说明.md", "utf8"));
+assert.equal([...guide.matchAll(/!\[[^\]]*\]\(/g)].length, 3);
+for (const [, link] of guide.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+  if (!link.startsWith("https://")) await access(path.join(release, link));
+}
 const samples = [],
   errors = [];
 const wait = async (fn) => {
@@ -146,7 +153,7 @@ for (const units of [5 * 1024, 100 * 1024, 1024 * 1024, 2 * 1024 * 1024]) {
         await page.locator("#release-guide summary").click();
         assert.equal(
           await page.locator("#release-version").innerText(),
-          "v0.2.1",
+          "v0.3.0",
         );
         await page.locator("#setting-language").selectOption("en");
         await wait(
@@ -169,6 +176,16 @@ for (const units of [5 * 1024, 100 * 1024, 1024 * 1024, 2 * 1024 * 1024]) {
       await browser?.close();
       if (app.exitCode === null && app.signalCode === null) app.kill();
       await wait(() => app.exitCode !== null || app.signalCode !== null);
+      // The WebView child can outlive the host. Do not attach the next run to
+      // a closing CDP endpoint or race the previous profile owner.
+      await wait(async () => {
+        try {
+          await fetch(`http://127.0.0.1:${port}/json/version`);
+          return false;
+        } catch {
+          return true;
+        }
+      });
     }
   }
 }

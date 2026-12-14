@@ -10,34 +10,39 @@ import { constants } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-const release = fileURLToPath(new URL("../../../release/", import.meta.url));
+const release = process.env.MDMD_RELEASE_DIR
+  ? path.resolve(process.env.MDMD_RELEASE_DIR)
+  : fileURLToPath(new URL("../../../release/", import.meta.url));
 const output = (name) => path.join(release, name);
 const psQuote = (value) => "'" + value.replaceAll("'", "''") + "'";
 await mkdir(release, { recursive: true });
 await copyFile("src-tauri/target/release/mdmd.exe", output("MDMD.exe"));
-await copyFile("README.md", output("使用说明.md"));
-// The bundled example is editable: updating the app must not overwrite user work.
-await copyFile(
-  "examples/欢迎使用MDMD.md",
-  output("欢迎使用MDMD.md"),
-  constants.COPYFILE_EXCL,
-).catch((error) => {
-  if (error.code !== "EEXIST") throw error;
-});
-await copyFile("config/engine-licenses.txt", output("第三方渲染资源许可.txt"));
-await copyFile("packaging/LICENSE-tauri.txt", output("安装模板许可.txt"));
-await copyFile("LICENSE", output("LICENSE"));
-await copyFile("THIRD_PARTY_NOTICES.txt", output("THIRD_PARTY_NOTICES.txt"));
+// Both installers and portable builds use the same explicit, flat file list.
+const { resources } = JSON.parse(
+  await readFile("src-tauri/tauri.conf.json", "utf8"),
+).bundle;
+const files = [output("MDMD.exe")];
+for (const [source, name] of Object.entries(resources)) {
+  if (
+    name !== path.basename(name) ||
+    files.some((p) => path.basename(p) === name)
+  )
+    throw new Error(`Unexpected release resource: ${name}`);
+  const original = path.resolve("src-tauri", source);
+  if (name === "欢迎使用MDMD.md") {
+    // Keep local edits on disk but always distribute the original example.
+    await copyFile(original, output(name), constants.COPYFILE_EXCL).catch(
+      (error) => {
+        if (error.code !== "EEXIST") throw error;
+      },
+    );
+    files.push(original);
+  } else {
+    await copyFile(original, output(name));
+    files.push(output(name));
+  }
+}
 const bytes = await readFile(output("MDMD.exe"));
-const files = [
-  "MDMD.exe",
-  "使用说明.md",
-  "欢迎使用MDMD.md",
-  "第三方渲染资源许可.txt",
-  "安装模板许可.txt",
-  "LICENSE",
-  "THIRD_PARTY_NOTICES.txt",
-];
 if (process.argv.includes("--installer")) {
   const { version } = JSON.parse(await readFile("package.json", "utf8"));
   const directory = "src-tauri/target/release/bundle/nsis";
@@ -52,18 +57,18 @@ if (process.argv.includes("--installer")) {
     [
       "-NoProfile",
       "-Command",
-      `Compress-Archive -LiteralPath ${files.map((f) => psQuote(output(f))).join(",")} -DestinationPath ${psQuote(output(zip))} -Force`,
+      `Compress-Archive -LiteralPath ${files.map(psQuote).join(",")} -DestinationPath ${psQuote(output(zip))} -Force -ErrorAction Stop`,
     ],
     { windowsHide: true, stdio: "inherit" },
   );
-  files.push(installer, zip);
+  files.push(output(installer), output(zip));
 }
 const hashes = await Promise.all(
   files.map(
-    async (name) =>
+    async (file) =>
       `${createHash("sha256")
-        .update(await readFile(output(name)))
-        .digest("hex")}  ${name}\n`,
+        .update(await readFile(file))
+        .digest("hex")}  ${path.basename(file)}\n`,
   ),
 );
 await writeFile(output("SHA256.txt"), hashes.join(""));

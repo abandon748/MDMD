@@ -44,10 +44,31 @@ export async function testTasks({ page, root, dialog, waitFor }) {
   await dialog(readonly);
   await page.locator("#open:not(:disabled)").waitFor();
   assert(await page.locator(".task-check").first().isDisabled());
+  await page.locator("#notice-normalize").click();
+  await page.locator("#normalize-confirm").click();
+  await page.locator("#open:not(:disabled)").waitFor();
+  const normalized = "- [ ] first\n- [x] mixed\n";
+  assert.equal(await readFile(readonly, "utf8"), normalized);
+  assert(
+    await page.locator(".task-check").first().isEnabled(),
+    "normalizing line endings unlocks existing checkboxes without a refresh",
+  );
+  await page.locator(".task-check").first().click();
+  await waitFor(
+    async () => (await native()).content === "- [x] first\n- [x] mixed\n",
+    "toggle task after normalization",
+  );
+  await page.keyboard.press("Control+z");
+  await waitFor(
+    async () => !(await native()).dirty,
+    "undo task after normalization",
+  );
+  assert.equal((await native()).content, normalized);
+  assert.equal(await readFile(readonly, "utf8"), normalized);
   await page.locator("#home-back").click();
   await page.locator("#home-open:not(:disabled)").waitFor();
   console.log(
-    "PASS: task check, undo/redo, exact BOM/CRLF save, static HTML checkbox state, readonly protection.",
+    "PASS: task check, undo/redo, exact BOM/CRLF save, static HTML checkbox state, readonly protection and task editing after normalization.",
   );
   return page;
 }

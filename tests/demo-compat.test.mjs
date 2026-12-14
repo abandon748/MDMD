@@ -439,12 +439,13 @@ export async function testDemoCompat({ page, root, dialog, restart, waitFor }) {
   assert.match(await page.locator("#fn-1").innerText(), /脚注的正文/);
   await settings();
   await page.locator("#setting-double-click-edit").check();
-  assert.equal(
-    await page.evaluate(
-      () => JSON.parse(localStorage.getItem("mdmd.settings")).schemaVersion,
-    ),
-    16,
+  const persisted = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("mdmd.settings")),
   );
+  assert.equal(persisted.schemaVersion, 17);
+  assert.equal(persisted.doubleClickEdit, true);
+  assert.equal(persisted.openMode, "tab");
+  assert.equal(persisted.openParentFolder, false);
   await page.locator("#settings-close").click();
   await heading.dblclick();
   await page.locator("#inline-rich").waitFor();
@@ -474,6 +475,8 @@ export async function testDemoCompat({ page, root, dialog, restart, waitFor }) {
     const value = JSON.parse(localStorage.getItem("mdmd.settings"));
     value.schemaVersion = 14;
     delete value.doubleClickEdit;
+    delete value.openMode;
+    delete value.openParentFolder;
     const raw = JSON.stringify(value);
     localStorage.setItem("mdmd.settings", raw);
     return raw;

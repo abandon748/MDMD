@@ -58,7 +58,7 @@ export async function testLanguage({ page, root, dialog, restart, waitFor }) {
   assert.equal(await page.locator("#settings-message").innerText(), "Saved");
   const base = JSON.parse(await raw());
   assert.equal(base.language, "en");
-  assert.equal(base.schemaVersion, 16);
+  assert.equal(base.schemaVersion, 17);
   await page.screenshot({ path: path.join(root, "language-en-general.png") });
   await page.setViewportSize({ width: 640, height: 720 });
   assert(

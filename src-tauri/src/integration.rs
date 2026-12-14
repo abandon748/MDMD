@@ -76,7 +76,7 @@ impl ProcessLock {
     pub(crate) fn icons() -> Result<Self, String> {
         Self::named(r"Local\MDMD.ApplicationIcon")
     }
-    fn named(name: &str) -> Result<Self, String> {
+    pub(crate) fn named(name: &str) -> Result<Self, String> {
         let handle = unsafe { CreateMutexW(null(), 0, wide(name).as_ptr()) };
         if handle.is_null() {
             return Err("busy".into());

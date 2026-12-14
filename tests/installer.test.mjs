@@ -28,7 +28,8 @@ const env = {
   MDMD_DATA_DIR: path.join(root, "app-data"),
   WEBVIEW2_USER_DATA_FOLDER: path.join(root, "webview"),
 };
-const setup = path.resolve("../../release/MDMD-0.2.1-x64-setup.exe");
+const release = path.resolve(process.env.MDMD_RELEASE_DIR || "../../release");
+const setup = path.join(release, "MDMD-0.3.0-x64-setup.exe");
 const ps = async (mode, pid) =>
   (
     await exec(
@@ -143,9 +144,9 @@ try {
   );
   let nsi = await readFile(path.join(generated, "installer.nsi"), "utf8");
   nsi = nsi
-    .replace('!define VERSION "0.2.1"', '!define VERSION "0.1.0"')
+    .replace('!define VERSION "0.3.0"', '!define VERSION "0.1.0"')
     .replace(
-      '!define VERSIONWITHBUILD "0.2.1.0"',
+      '!define VERSIONWITHBUILD "0.3.0.0"',
       '!define VERSIONWITHBUILD "0.1.0.0"',
     )
     .replace(
@@ -194,9 +195,20 @@ try {
     await run(setup, ["/S", "/NS", "/UPDATE", `/D=${destination}`]),
     0,
   );
-  assert.equal((await state()).Version, "0.2.1");
+  assert.equal((await state()).Version, "0.3.0");
   const installedBytes = await readFile(installed);
-  const portableBytes = await readFile("../../release/MDMD.exe");
+  const portable = path.join(release, "MDMD.exe");
+  const portableBytes = await readFile(portable);
+  const { resources } = JSON.parse(
+    await readFile("src-tauri/tauri.conf.json", "utf8"),
+  ).bundle;
+  for (const [source, name] of Object.entries(resources)) {
+    assert.equal(
+      await hash(path.join(destination, name)),
+      await hash(path.resolve("src-tauri", source)),
+      `Installed resource differs from source: ${name}`,
+    );
+  }
   const marker = Buffer.from("__TAURI_BUNDLE_TYPE_VAR_UNK");
   const offset = portableBytes.indexOf(marker);
   assert(offset >= 0);
@@ -211,7 +223,7 @@ try {
     path.join(root, "binary-identity.json"),
     JSON.stringify(
       {
-        portable: await hash("../../release/MDMD.exe"),
+        portable: await hash(portable),
         installed: await hash(installed),
         bundleMarkerOffset: offset,
         otherBytesIdentical: true,
@@ -253,7 +265,7 @@ try {
   results.push("upgrade preserves settings/history and busy uninstall rejects");
   await stop();
   assert.notEqual(await run(old, ["/S", "/NS", `/D=${destination}`]), 0);
-  assert.equal((await state()).Version, "0.2.1");
+  assert.equal((await state()).Version, "0.3.0");
   assert.equal(await run(setup, ["/S", "/NS", `/D=${destination}`]), 0);
   console.log("Checkpoint", results.length);
   results.push("downgrade rejects; same-version repair succeeds");
@@ -274,7 +286,7 @@ try {
       ]),
       0,
     );
-    assert.equal((await state()).Version, "0.2.1");
+    assert.equal((await state()).Version, "0.3.0");
   } finally {
     await rename(`${installed}.test-held`, installed);
   }
